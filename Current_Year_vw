@@ -338,3 +338,17 @@ GROUP BY Trans.Account_Ref, dbo.Time_Fin_Calendar.Year, dbo.Time_Fin_Calendar.Ca
 GO
 
 
+
+CREATE VIEW [dbo].[HB_Rebate_Recent_Claimant]
+AS
+SELECT     TOP 100 PERCENT dbo.Accounts.Account_Ref, dbo.Accounts.RAC_ACCNO, dbo.Accounts.Payment_Ref, HB_His.HHI_CLAIM_NO, HB_His.HHI_NAME, 
+                      HB_His.HHI_AWARD_FROM_DATE, HB_His.HHI_AWARD_TO_DATE, HB_His.Award_End_Date, dbo.Accounts.Prop_Ref, dbo.Accounts.Tenancy_Ref, 
+                      Cal.Year, Cal.Week, SUM(HB_His.HHI_REBATE) AS HB_Rebate
+FROM         dbo.HB_HISTORY_2007_Plus AS HB_His INNER JOIN
+                      dbo.Time_Fin_Calendar AS Cal ON HB_His.HHI_AWARD_FROM_DATE < Cal.Weekly_End_Date INNER JOIN
+                      dbo.Accounts ON HB_His.HHI_RAC_ACCNO = dbo.Accounts.RAC_ACCNO
+WHERE     (Cal.YTD_Inc = 'y') AND (HB_His.Award_End_Date IS NULL) AND (Cal.Year >= 2007) OR
+                      (Cal.YTD_Inc = 'y') AND (HB_His.Award_End_Date >= Cal.Weekly_End_Date) AND (Cal.Year >= 2007)
+GROUP BY Cal.Year, Cal.Week, HB_His.HHI_CLAIM_NO, dbo.Accounts.Prop_Ref, dbo.Accounts.Tenancy_Ref, dbo.Accounts.Account_Ref, 
+                      dbo.Accounts.Payment_Ref, HB_His.HHI_AWARD_FROM_DATE, HB_His.HHI_AWARD_TO_DATE, HB_His.Award_End_Date, HB_His.HHI_NAME, 
+                      dbo.Accounts.RAC_ACCNO
