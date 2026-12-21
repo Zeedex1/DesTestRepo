@@ -1,0 +1,745 @@
+
+
+USE [MH_Staging]
+GO
+
+
+CREATE PROCEDURE [dbo].[Create_Table_Parameters] (@TableName varchar(60), @ViewName varchar(60))
+AS
+BEGIN
+
+
+Declare @cmd1 nvarchar(800), @cmd2 nvarchar(800)
+
+
+SET @cmd1 ='IF EXISTS (select * from dbo.sysobjects where id = object_id(N'''+@TableName+''')
+	 and OBJECTPROPERTY(id, N''IsUserTable'') = 1)   DROP TABLE '+ @TableName
+
+SET @cmd2 ='SELECT * INTO '+@TableName + ' FROM dbo.'+@ViewName
+
+/*
+Print 'Input TableName ' + @TableName
+Print 'Input ViewName ' + @ViewName
+Print 'Command 1 '+ @cmd1
+Print 'Command 2 '+ @cmd2
+*/
+Execute sp_executesql @cmd1
+Execute sp_executesql @cmd2
+
+End
+;
+
+
+
+Step 1
+Create Current_Year: 
+TRUNCATE TABLE Current_Year
+INSERT INTO Current_Year
+SELECT *
+FROM Current_Year_vw
+
+
+step 2
+Non Void1 Create Inter 2012:
+EXEC Create_Table_Parameters  'Transactions_2007_Plus',  'Transactions_2012_Plus_vw'
+EXEC Create_Table_Parameters  'Transactions_Inter_Rpt_Date1',  'Transactions_Inter_Rpt_Date1_vw'
+EXEC Create_Table_Parameters  'Transactions_Inter_Rpt_Date2',  'Transactions_Inter_Rpt_Date2_vw'
+CREATE INDEX Ix_TRA_REFNO ON  MH_Staging.dbo.Transactions_Inter_Rpt_Date2 (TRA_REFNO)
+
+
+
+
+CREATE VIEW [dbo].[Transactions_2012_Plus_vw]
+AS
+SELECT TRA_REFNO,
+       TRA_DATE,
+       TRA_RAC_ACCNO,
+       TRA_EFFECTIVE_DATE,
+       TRA_STATEMENT_IND,
+       TRA_CREATED_BY,
+       TRA_INVOICE_IND,
+       TRA_SUSP_IND,
+       TRA_SORT_SEQUENCE_IND,
+       TRA_TRT_CODE,
+       TRA_MODIFIED_DATE,
+       TRA_MODIFIED_BY,
+       TRA_TRS_CODE,
+       TRA_VCA_CODE,
+       TRA_PMY_CODE,
+       TRA_BALANCE_IND,
+       TRA_DR,
+       TRA_CR,
+       TRA_VAT_DR,
+       TRA_VAT_CR,
+       TRA_PAYMENT_DATE,
+       TRA_HDE_CLAIM_NO,
+       TRA_BHR_REFNO,
+       TRA_BRU_RUN_NO,
+       TRA_JOURNO,
+       TRA_EXTERNAL_REF,
+       TRA_TEXT,
+       TRA_RCA_REFNO,
+       TRA_HIC_REFNO,
+       TRA_SAC_REFNO,
+       TRA_EXT_DESCRIPTION,
+       TRA_SUSP_PAY_REF,
+       TRA_STR_REFNO,
+       TRA_APY_POS_PHE_BATCH_REF,
+       TRA_APY_POS_SEQNO,
+       TRA_DEBIT_EFFECTIVE_DATE,
+       TRA_STATEMENT_GPI_RUN_ID,
+       TRA_CLIN_REFNO --, Row_Inserted_Date
+FROM   dbo.TRANSACTIONS
+WHERE  (TRA_DATE >= CONVERT (DATETIME, '2013-03-31 00:00:00', 102))
+       OR (TRA_EFFECTIVE_DATE >= CONVERT (DATETIME, '2013-03-31 00:00:00', 102));
+
+
+CREATE VIEW [dbo].[Transactions_Inter_Rpt_Date1_vw]
+AS
+SELECT   TRA_REFNO,
+         MAX(Rep_Date) AS Rep_Date
+FROM     (SELECT Trans.TRA_REFNO,
+                 Trans.TRA_DATE,
+                 ISNULL(Credit_Summary.STR_BAL_PERIOD_DATE, Debit_Summary.STR_BAL_PERIOD_DATE) AS Rep_Date
+          FROM   dbo.SUMMARY_TRANSACTIONS AS Credit_Summary
+                 RIGHT OUTER JOIN
+                 dbo.Transactions_2007_Plus AS Trans
+                 LEFT OUTER JOIN
+                 dbo.SUMMARY_TRANSACTIONS AS Debit_Summary
+                 INNER JOIN
+                 dbo.DEBIT_DETAILS
+                 ON Debit_Summary.STR_REFNO = dbo.DEBIT_DETAILS.DDE_STR_REFNO
+                 ON Trans.TRA_REFNO = dbo.DEBIT_DETAILS.DDE_TRA_REFNO
+                 ON Credit_Summary.STR_REFNO = Trans.TRA_STR_REFNO
+          WHERE  (Debit_Summary.STR_BAL_PERIOD_DATE IS NOT NULL)
+                 OR (Credit_Summary.STR_BAL_PERIOD_DATE IS NOT NULL)) AS T1
+GROUP BY TRA_REFNO;
+
+
+
+CREATE FUNCTION [dbo].[Convert_Datetime_To_Date]  (@Input Datetime)
+
+RETURNS datetime AS 
+
+BEGIN
+DECLARE @Output Datetime 
+
+RETURN DATEADD(dd, 0, DATEDIFF(dd, 0, @input)) 
+END
+;
+
+
+CREATE VIEW [dbo].[Transactions_Inter_Rpt_Date2_vw]
+AS
+SELECT TOP (100) PERCENT TRANS.TRA_REFNO,
+                         dbo.Convert_Datetime_To_Date (
+                             CASE WHEN (TRA_DATE < CONVERT (DATETIME, '2007-04-01 00:00:00', 102))
+                                       AND (TRA_EFFECTIVE_DATE < CONVERT (DATETIME, '2007-04-01 00:00:00', 102)) THEN TRANS.TRA_DATE ELSE isnull (
+                                 Rep_Date,
+                                 TRA_DATE
+                             ) END
+                         ) AS Rep_Date
+FROM   dbo.Transactions_Inter_Rpt_Date1
+       RIGHT OUTER JOIN
+       dbo.TRANSACTIONS AS TRANS
+       ON dbo.Transactions_Inter_Rpt_Date1.TRA_REFNO = TRANS.TRA_REFNO;
+	   
+
+
+step 3
+Trans Inter1 Create:
+EXEC Create_Table_Parameters  'Transactions_Inter1','Transactions_Inter1_vw'
+CREATE INDEX Ix_Inter1_Account_Ref ON  MH_Staging.dbo.Transactions_Inter1 (Account_Ref)
+CREATE INDEX Ix_Inter1_Year ON  MH_Staging.dbo.Transactions_Inter1 (Year)
+CREATE INDEX Ix_Inter1_Week ON  MH_Staging.dbo.Transactions_Inter1 (Week)
+
+CREATE VIEW [dbo].[Time_Fin_Calendar_Inc_Pre2003]
+AS
+SELECT     YearWeek, Year, Week, Weekly_Start_Date, Weekly_End_Date, Monthly_Start_Date, Monthly_End_Date
+FROM         dbo.Time_Fin_Calendar
+UNION
+SELECT     TOP 100 PERCENT YearWeek, Year, Week, Weekly_Start_Date, Weekly_End_Date, Monthly_Start_Date, Monthly_End_Date
+FROM         dbo.Time_Fin_Calendar_Pre_2003_Imported
+ORDER BY YearWeek
+;
+
+CREATE VIEW [dbo].[Transactions_Inter1_vw]
+AS
+SELECT     TRANS.TRA_REFNO, dbo.Accounts.Account_Ref, dbo.Accounts.REN_Code, Trans_Reporting_Date.Rep_Date, TRANS.TRA_EFFECTIVE_DATE, Cal.Year, 
+                      Cal.Week, TRANS.TRA_TRT_CODE, TRANS.TRA_TRS_CODE, TRANS.TRA_PMY_CODE, ISNULL(TRANS.TRA_DR, 0) - ISNULL(TRANS.TRA_CR, 0) 
+                      AS Amount, CASE WHEN Lookup1.Transaction_Group = 'Debit' OR
+                      (Trans.TRA_TRT_CODE = 'ADJ' AND Trans.TRA_TRS_CODE <> 'WOFF') THEN isnull(Trans.TRA_DR, 0) - isnull(Trans.TRA_CR, 0) ELSE 0 END AS Debit, 
+                      CASE WHEN Lookup1.Transaction_Group = 'Received' THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) ELSE 0 END AS Received, 
+                      CASE WHEN Trans.TRA_TRT_CODE = 'ADJ' AND Trans.TRA_TRS_CODE = 'WOFF' THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) 
+                      ELSE 0 END AS Write_Off, CASE WHEN Lookup1.Transaction_Group = 'Received' AND 
+                      Rep_Date > Accounts.Account_End_Date THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) ELSE 0 END AS Rec_Former_Acc, 
+                      CASE WHEN Lookup1.Transaction_Group = 'Received' AND (Rep_Date <= Accounts.Account_End_Date OR
+                      dbo.Accounts.Account_End_Date IS NULL) THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) ELSE 0 END AS Rec_Current_Acc, 
+                      CASE WHEN Payment_Type = 'Housing Benefit' THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) ELSE 0 END AS Rec_HB, 
+                      CASE WHEN Payment_Type = 'Supporting_People' THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) ELSE 0 END AS Rec_SP, 
+                      CASE WHEN Payment_Type = 'Account_Holder' THEN ISNULL(Trans.TRA_CR, 0) - ISNULL(Trans.TRA_DR, 0) ELSE 0 END AS Rec_Acc_Holder, 
+                      TRANS.TRA_DATE, CASE WHEN Lookup1.Debit_Std = 'Y' THEN isnull(Trans.TRA_DR, 0) - isnull(Trans.TRA_CR, 0) ELSE 0 END AS Debit_Standard, 
+                      CASE WHEN Lookup1.Debit_ADJ = 'Y' OR
+                      (Trans.TRA_TRT_CODE = 'ADJ' AND Trans.TRA_TRS_CODE <> 'WOFF') THEN isnull(Trans.TRA_DR, 0) - isnull(Trans.TRA_CR, 0) 
+                      ELSE 0 END AS Debit_Adjustment, CASE WHEN ISNUMERIC(TRA_TEXT) = 1 AND TRA_TRT_CODE = 'ADJ' AND 
+                      TRA_TRS_CODE = 'NILPA' THEN CAST(TRA_TEXT AS DECIMAL(10, 2)) ELSE 0 END AS Mortgage_Cost, TRANS.TRA_STR_REFNO
+FROM         dbo.Time_Fin_Calendar_Inc_Pre2003 AS Cal CROSS JOIN
+                      dbo.TRANSACTIONS AS TRANS INNER JOIN
+                      dbo.Accounts ON TRANS.TRA_RAC_ACCNO = dbo.Accounts.RAC_ACCNO INNER JOIN
+                      dbo.Lookup_Trans_Type_Group AS Lookup1 ON TRANS.TRA_TRT_CODE = Lookup1.TRT_CODE INNER JOIN
+                      dbo.Transactions_Inter_Rpt_Date2 AS Trans_Reporting_Date ON TRANS.TRA_REFNO = Trans_Reporting_Date.TRA_REFNO
+WHERE     (TRANS.TRA_RAC_ACCNO <> '0') AND (TRANS.TRA_RAC_ACCNO <> '1') AND (dbo.Accounts.REN_Code IN ('REN_DAILY', 'REN_WEEKLY')) AND 
+                      (Trans_Reporting_Date.Rep_Date BETWEEN Cal.Weekly_Start_Date AND Cal.Weekly_End_Date) OR
+                      (TRANS.TRA_RAC_ACCNO <> '0') AND (TRANS.TRA_RAC_ACCNO <> '1') AND (dbo.Accounts.REN_Code IN ('REN_MONTHLY', 'RENQUARTER0A', 
+                      'RENQUARTER0B')) AND (Trans_Reporting_Date.Rep_Date BETWEEN Cal.Monthly_Start_Date AND Cal.Monthly_End_Date)
+;
+
+
+step 4
+Inter1 2007 Plus:
+EXEC Create_Table_Parameters  'Transactions_Inter1_2007_Plus','Transactions_Inter1_2007_Plus_vw'
+CREATE INDEX Ix_Inter1_2007_Plus_TRA_REFNO ON  MH_Staging.dbo.Transactions_Inter1_2007_Plus (TRA_REFNO)
+CREATE INDEX Ix_Inter1_2007_Plus_Account_Ref ON  MH_Staging.dbo.Transactions_Inter1_2007_Plus (Account_Ref)
+CREATE INDEX Ix_Inter1_2007_Plus_Year ON  MH_Staging.dbo.Transactions_Inter1_2007_Plus (Year)
+CREATE INDEX Ix_Inter1_2007_Plus_Week ON  MH_Staging.dbo.Transactions_Inter1_2007_Plus (Week)
+
+CREATE VIEW [dbo].[Transactions_Inter1_2007_Plus_vw]
+AS
+SELECT     dbo.Transactions_Inter1.TRA_REFNO, dbo.Transactions_Inter1.Account_Ref, dbo.Transactions_Inter1.REN_Code, dbo.Transactions_Inter1.Rep_Date, 
+                      dbo.Transactions_Inter1.TRA_EFFECTIVE_DATE, dbo.Transactions_Inter1.Year, dbo.Transactions_Inter1.Week, 
+                      dbo.Transactions_Inter1.TRA_TRT_CODE, dbo.Transactions_Inter1.TRA_TRS_CODE, dbo.Transactions_Inter1.TRA_PMY_CODE, 
+                      dbo.Transactions_Inter1.Amount, dbo.Transactions_Inter1.Debit, dbo.Transactions_Inter1.Received, dbo.Transactions_Inter1.Write_Off, 
+                      dbo.Transactions_Inter1.Rec_Former_Acc, dbo.Transactions_Inter1.Rec_Current_Acc, dbo.Transactions_Inter1.Rec_HB, 
+                      dbo.Transactions_Inter1.Rec_SP, dbo.Transactions_Inter1.Rec_Acc_Holder, dbo.Transactions_Inter1.TRA_DATE, 
+                      dbo.Transactions_Inter1.Debit_Standard, dbo.Transactions_Inter1.Debit_Adjustment, dbo.Transactions_Inter1.Mortgage_Cost, 
+                      dbo.Transactions_Inter1.TRA_STR_REFNO, dbo.SUMMARY_TRANSACTIONS.STR_HEH_BATCH_REFNO
+FROM         dbo.Transactions_Inter1 LEFT OUTER JOIN
+                      dbo.SUMMARY_TRANSACTIONS ON dbo.Transactions_Inter1.TRA_STR_REFNO = dbo.SUMMARY_TRANSACTIONS.STR_REFNO
+WHERE     (dbo.Transactions_Inter1.Year >= 2007)
+;
+
+
+step 5
+Inter2:
+EXEC Create_Table_Parameters  'Transactions_Inter2', 'Transactions_Inter2_vw'
+EXEC Create_Table_Parameters  'Transactions_Inter2_Mth', 'Transactions_Inter2_Mth_vw'
+
+
+CREATE VIEW [dbo].[Transactions_Inter2_vw]
+AS
+SELECT     Account_Ref, Year, Week, SUM(Amount) AS Amount, SUM(Debit) AS Debit, SUM(Received) AS Received, SUM(Write_Off) AS Write_Off, 
+                      SUM(Rec_Former_Acc) AS Rec_Former_Acc, SUM(Rec_Current_Acc) AS Rec_Current_Acc, SUM(Rec_HB) AS Rec_HB, SUM(Rec_SP) AS Rec_SP, 
+                      SUM(Rec_Acc_Holder) AS Rec_Acc_Holder, SUM(Debit_Standard) AS Debit_Standard, SUM(Debit_Adjustment) AS Debit_Adjustment
+FROM         dbo.Transactions_Inter1 AS Trans
+GROUP BY Account_Ref, Year, Week
+HAVING      (SUM(Debit) <> 0) OR
+                      (SUM(Received) <> 0) OR
+                      (SUM(Write_Off) <> 0) OR
+                      (SUM(Rec_Former_Acc) <> 0) OR
+                      (SUM(Rec_Current_Acc) <> 0) OR
+                      (SUM(Rec_HB) <> 0) OR
+                      (SUM(Rec_SP) <> 0) OR
+                      (SUM(Rec_Acc_Holder) <> 0) OR
+                      (SUM(Debit_Standard) <> 0) OR
+                      (SUM(Debit_Adjustment) <> 0)
+					  ;
+					  
+					  
+CREATE VIEW [dbo].[Transactions_Inter2_Mth_vw]
+AS
+SELECT     Account_Ref, Year(TRA_DATE) as 'Year' , Month(TRA_DATE)as 'Month' , SUM(Amount) AS Amount, SUM(Debit) AS Debit, SUM(Received) AS Received, SUM(Write_Off) AS Write_Off, 
+                      SUM(Rec_Former_Acc) AS Rec_Former_Acc, SUM(Rec_Current_Acc) AS Rec_Current_Acc, SUM(Rec_HB) AS Rec_HB, SUM(Rec_SP) AS Rec_SP, 
+                      SUM(Rec_Acc_Holder) AS Rec_Acc_Holder, SUM(Debit_Standard) AS Debit_Standard, SUM(Debit_Adjustment) AS Debit_Adjustment
+FROM         dbo.Transactions_Inter1 AS Trans
+GROUP BY Account_Ref, Year(TRA_DATE), Month(TRA_DATE)
+HAVING      (SUM(Debit) <> 0) OR
+                      (SUM(Received) <> 0) OR
+                      (SUM(Write_Off) <> 0) OR
+                      (SUM(Rec_Former_Acc) <> 0) OR
+                      (SUM(Rec_Current_Acc) <> 0) OR
+                      (SUM(Rec_HB) <> 0) OR
+                      (SUM(Rec_SP) <> 0) OR
+                      (SUM(Rec_Acc_Holder) <> 0) OR
+                      (SUM(Debit_Standard) <> 0) OR
+                      (SUM(Debit_Adjustment) <> 0)
+					  ;
+					  
+
+step 5
+Void Summary Date Create:
+EXEC Create_Table_Parameters  'Void_Trans_Summary_Date' ,'Void_Trans_Summary_Date_vw'
+
+CREATE VIEW [dbo].[Void_Trans_Summary_Date_vw]
+AS
+SELECT     TOP 100 PERCENT dbo.VOID_DEBIT_DETAILS.VDE_VTR_REFNO, 
+                      MAX(dbo.Convert_Datetime_To_Date(dbo.SUMMARY_TRANSACTIONS.STR_BAL_PERIOD_DATE)) AS Summary_Trans_Date
+FROM         dbo.SUMMARY_TRANSACTIONS INNER JOIN
+                      dbo.VOID_DEBIT_DETAILS ON dbo.SUMMARY_TRANSACTIONS.STR_REFNO = dbo.VOID_DEBIT_DETAILS.VDE_STR_REFNO
+WHERE     (dbo.SUMMARY_TRANSACTIONS.STR_BAL_PERIOD_DATE > '01-APR-2007') AND (dbo.SUMMARY_TRANSACTIONS.STR_TRT_CODE IN ('VDS', 'VDA'))
+GROUP BY dbo.VOID_DEBIT_DETAILS.VDE_VTR_REFNO
+;
+
+step 5
+Inter_Debit1:
+EXEC Create_Table_Parameters  'Transactions_Inter_Debit1' ,'Transactions_Inter_Debit1_vw'
+
+CREATE VIEW [dbo].[vw_Charge_Element_Group]
+AS
+SELECT     EGM_ELE_CODE, 
+                      CASE WHEN EGM_HRV_EGR_CODE = 'WATERCHG' THEN 'SERVICECHG' ELSE EGM_HRV_EGR_CODE END AS 'EGM_HRV_EGR_CODE'
+FROM         dbo.ELEMENT_GROUP_MEMBERS
+WHERE     (EGM_HRV_EGR_CODE IN ('OTHERCHARG', 'RENTCHARGE', 'SERVICECHG', 'SUPPORTPCH', 'CONTRACHG', 'WATERCHG'))
+;
+
+CREATE VIEW [dbo].[Transactions_Inter_Debit1_vw]
+AS
+SELECT     TOP 100 PERCENT Trans.Account_Ref, Trans.Year, Trans.Week, dbo.vw_Charge_Element_Group.EGM_HRV_EGR_CODE AS Element_Grp, 
+                      dbo.ELEMENTS.ELE_CODE, SUM(dbo.DEBIT_DETAILS.DDE_AMOUNT) AS Debit, SUM(CASE WHEN Trans.TRA_TRT_CODE IN ('DRS', 'ADC', 'REP') 
+                      THEN dbo.DEBIT_DETAILS.DDE_AMOUNT ELSE 0 END) AS Debit_Std, SUM(CASE WHEN Trans.TRA_TRT_CODE IN ('DRA', 'DRP', 'SCR') 
+                      THEN dbo.DEBIT_DETAILS.DDE_AMOUNT ELSE 0 END) AS Debit_Adj, SUM(CASE WHEN RER_REBATEABLE_IND = 'Y' AND 
+                      EGM_HRV_EGR_CODE = 'SERVICECHG' AND Trans.TRA_TRT_CODE IN ('DRS', 'ADC', 'REP') THEN dbo.DEBIT_DETAILS.DDE_AMOUNT ELSE 0 END) 
+                      AS SERVICECHG_Eligible
+FROM         dbo.ELEMENTS INNER JOIN
+                      dbo.DEBIT_DETAILS ON dbo.ELEMENTS.ELE_CODE = dbo.DEBIT_DETAILS.DDE_ELE_CODE INNER JOIN
+                      dbo.vw_Charge_Element_Group ON dbo.ELEMENTS.ELE_CODE = dbo.vw_Charge_Element_Group.EGM_ELE_CODE INNER JOIN
+                      dbo.Transactions_Inter1_2007_Plus AS Trans ON dbo.DEBIT_DETAILS.DDE_TRA_REFNO = Trans.TRA_REFNO LEFT OUTER JOIN
+                          (SELECT     RER_ELE_CODE, RER_REBATEABLE_IND
+                            FROM          dbo.RENT_ELEMRATES
+                            WHERE      (dbo.Test_Date(RER_START_DATE, RER_END_DATE, GETDATE()) = 1) AND (RER_REBATEABLE_IND = 'Y')) AS Rebateable_Elements ON 
+                      dbo.ELEMENTS.ELE_CODE = Rebateable_Elements.RER_ELE_CODE
+WHERE     (Trans.Year >= 2007)
+GROUP BY dbo.vw_Charge_Element_Group.EGM_HRV_EGR_CODE, dbo.ELEMENTS.ELE_CODE, Trans.Account_Ref, Trans.Year, Trans.Week
+;
+
+step 5
+Void Inter Create:
+EXEC Create_Table_Parameters  'Void_Trans_Account_Non_Match_Inter',  'Void_Trans_Account_Non_Match_Inter_vw'
+EXEC Create_Table_Parameters  'Void_Trans_Account',  'Void_Trans_Account_vw'
+
+CREATE VIEW [dbo].[Void_Trans_Prop_Effective_Date]
+AS
+SELECT     dbo.Void_Transactions_2007_Plus.VTR_PRO_REFNO, dbo.Void_Transactions_2007_Plus.VTR_EFFECTIVE_DATE, 
+                      dbo.Time_Fin_Calendar.YearWeek AS Start_YearWeek
+FROM         dbo.Void_Transactions_2007_Plus CROSS JOIN
+                      dbo.Time_Fin_Calendar
+WHERE     (dbo.Void_Transactions_2007_Plus.VTR_EFFECTIVE_DATE BETWEEN dbo.Time_Fin_Calendar.Weekly_Start_Date AND 
+                      dbo.Time_Fin_Calendar.Weekly_End_Date) OR
+                      (dbo.Time_Fin_Calendar.YearWeek IS NULL)
+GROUP BY dbo.Void_Transactions_2007_Plus.VTR_EFFECTIVE_DATE, dbo.Void_Transactions_2007_Plus.VTR_PRO_REFNO, dbo.Time_Fin_Calendar.YearWeek
+;
+
+CREATE VIEW [dbo].[Void_Trans_Account_Match_Inter]
+AS
+SELECT     dbo.Accounts.Account_Ref, Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, dbo.Accounts.REN_Code
+FROM         dbo.Accounts INNER JOIN
+                      dbo.Void_Trans_Prop_Effective_Date AS Void_Trans ON dbo.Accounts.Sys_PRO_REFNO = Void_Trans.VTR_PRO_REFNO AND 
+                      dbo.Accounts.Account_Start_Date <= Void_Trans.VTR_EFFECTIVE_DATE AND 
+                      (dbo.Accounts.Account_End_Date >= Void_Trans.VTR_EFFECTIVE_DATE OR
+                      dbo.Accounts.Account_End_Date IS NULL)
+WHERE     (dbo.Accounts.Account_Type_Code = 'VOID')
+;
+
+CREATE VIEW [dbo].[Void_Trans_Account_Non_Match_Inter_vw]
+AS
+SELECT     Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, Void_Trans.Start_YearWeek
+FROM         dbo.Void_Trans_Prop_Effective_Date AS Void_Trans LEFT OUTER JOIN
+                      dbo.Void_Trans_Account_Match_Inter AS Void_Match ON Void_Trans.VTR_EFFECTIVE_DATE = Void_Match.VTR_EFFECTIVE_DATE AND 
+                      Void_Trans.VTR_PRO_REFNO = Void_Match.VTR_PRO_REFNO
+WHERE     (Void_Match.VTR_PRO_REFNO IS NULL)
+GROUP BY Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, Void_Trans.Start_YearWeek
+;
+
+
+CREATE VIEW [dbo].[Void_Trans_Account_Near_Match_Inter]
+AS
+SELECT     Non_Match.VTR_PRO_REFNO, Non_Match.VTR_EFFECTIVE_DATE, Week_Match.Account_Ref AS Week_Acc_Ref, 
+                      Month_Match.Account_Ref AS Month_Acc_Ref, Before_Match.Account_Ref AS Before_Acc_Ref, After_Match.Account_Ref AS After_Acc_Ref, 
+                      ISNULL(Week_Match.Account_Ref, ISNULL(Month_Match.Account_Ref, ISNULL(Before_Match.Account_Ref, ISNULL(After_Match.Account_Ref, 
+                      'Void Unknown')))) AS Account_Ref
+FROM         dbo.Void_Trans_Account_Non_Match_Inter AS Non_Match LEFT OUTER JOIN
+                      dbo.Void_Trans_Account_After_Match_Inter AS After_Match ON Non_Match.VTR_PRO_REFNO = After_Match.VTR_PRO_REFNO AND 
+                      Non_Match.VTR_EFFECTIVE_DATE = After_Match.VTR_EFFECTIVE_DATE LEFT OUTER JOIN
+                      dbo.Void_Trans_Account_Before_Match_Inter AS Before_Match ON Non_Match.VTR_PRO_REFNO = Before_Match.VTR_PRO_REFNO AND 
+                      Non_Match.VTR_EFFECTIVE_DATE = Before_Match.VTR_EFFECTIVE_DATE LEFT OUTER JOIN
+                      dbo.Void_Trans_Account_Month_Match_Inter AS Month_Match ON Non_Match.VTR_PRO_REFNO = Month_Match.VTR_PRO_REFNO AND 
+                      Non_Match.VTR_EFFECTIVE_DATE = Month_Match.VTR_EFFECTIVE_DATE LEFT OUTER JOIN
+                      dbo.Void_Trans_Account_Week_Match_Inter AS Week_Match ON Non_Match.VTR_PRO_REFNO = Week_Match.VTR_PRO_REFNO AND 
+                      Non_Match.VTR_EFFECTIVE_DATE = Week_Match.VTR_EFFECTIVE_DATE
+;
+
+
+CREATE VIEW [dbo].[Void_Trans_Account_vw]
+AS
+SELECT     TOP 100 PERCENT Trans_2007.VTR_REFNO, Trans_2007.VTR_PRO_REFNO, Trans_2007.VTR_TRT_CODE, 
+                      Trans_2007.VTR_VOID_TRANSACTION_DATE, Trans_2007.VTR_EFFECTIVE_DATE, ISNULL(Void_Match.Account_Ref, ISNULL(Void_Near.Account_Ref, 
+                      'Void Unknown')) AS Account_Ref, ISNULL(Void_Match.REN_Code, ISNULL(dbo.Accounts.REN_Code, 'REN_WEEKLY')) AS Ren_Code, 
+                      Trans_2007.VTR_DR AS Void_Loss
+FROM         dbo.Accounts INNER JOIN
+                      dbo.Void_Trans_Account_Near_Match_Inter AS Void_Near ON dbo.Accounts.Account_Ref = Void_Near.Account_Ref RIGHT OUTER JOIN
+                      dbo.Void_Transactions_2007_Plus AS Trans_2007 ON Void_Near.VTR_PRO_REFNO = Trans_2007.VTR_PRO_REFNO AND 
+                      Void_Near.VTR_EFFECTIVE_DATE = Trans_2007.VTR_EFFECTIVE_DATE LEFT OUTER JOIN
+                      dbo.Void_Trans_Account_Match_Inter AS Void_Match ON Trans_2007.VTR_PRO_REFNO = Void_Match.VTR_PRO_REFNO AND 
+                      Trans_2007.VTR_EFFECTIVE_DATE = Void_Match.VTR_EFFECTIVE_DATE
+;
+
+
+step 6
+Void_Debit2 Create:
+EXEC Create_Table_Parameters  'Void_Debit2' ,'Void_Debit2_vw'
+
+CREATE VIEW [dbo].[Void_Debit1]
+AS
+SELECT     dbo.VOID_DEBIT_DETAILS.VDE_VTR_REFNO, SUM(CASE WHEN EGM_HRV_EGR_CODE = 'RENTCHARGE' THEN VDE_AMOUNT ELSE 0 END) 
+                      AS Void_RENTCHARGE, SUM(CASE WHEN EGM_HRV_EGR_CODE = 'SERVICECHG' THEN VDE_AMOUNT ELSE 0 END) AS Void_SERVICECHG, 
+                      SUM(CASE WHEN RER_REBATEABLE_IND = 'Y' AND EGM_HRV_EGR_CODE = 'SERVICECHG' THEN VDE_AMOUNT ELSE 0 END) 
+                      AS Void_SERVICECHG_Eligible, SUM(CASE WHEN EGM_HRV_EGR_CODE = 'SUPPORTPCH' THEN VDE_AMOUNT ELSE 0 END) AS Void_SUPPORTPCH,
+                       SUM(CASE WHEN EGM_HRV_EGR_CODE = 'OTHERCHARG' THEN VDE_AMOUNT ELSE 0 END) AS Void_OTHERCHARG, 
+                      SUM(CASE WHEN EGM_HRV_EGR_CODE = 'CONTRACHG' THEN VDE_AMOUNT ELSE 0 END) AS Void_CONTRACHG, 
+                      SUM(CASE WHEN EGM_ELE_CODE = 'AFFORDABLE' THEN VDE_AMOUNT ELSE 0 END) AS Void_AFFORDCHG
+FROM         dbo.VOID_DEBIT_DETAILS INNER JOIN
+                      dbo.vw_Charge_Element_Group ON dbo.VOID_DEBIT_DETAILS.VDE_ELE_CODE = dbo.vw_Charge_Element_Group.EGM_ELE_CODE LEFT OUTER JOIN
+                          (SELECT     RER_ELE_CODE, RER_REBATEABLE_IND
+                            FROM          dbo.RENT_ELEMRATES
+                            WHERE      (dbo.Test_Date(RER_START_DATE, RER_END_DATE, GETDATE()) = 1) AND (RER_REBATEABLE_IND = 'Y')) AS Rebateable_Elements ON 
+                      dbo.VOID_DEBIT_DETAILS.VDE_ELE_CODE = Rebateable_Elements.RER_ELE_CODE
+GROUP BY dbo.VOID_DEBIT_DETAILS.VDE_VTR_REFNO
+;
+
+CREATE VIEW [dbo].[Void_Debit2_vw]
+AS
+SELECT     dbo.Void_Trans_Account.VTR_REFNO, SUM(ISNULL(dbo.Void_Debit1.Void_RENTCHARGE, 0)) AS Void_RENTCHARGE, 
+                      SUM(ISNULL(dbo.Void_Debit1.Void_SERVICECHG, 0)) AS Void_SERVICECHG, SUM(ISNULL(dbo.Void_Debit1.Void_SERVICECHG_Eligible, 0)) 
+                      AS Void_SERVICECHG_Eligible, SUM(ISNULL(dbo.Void_Debit1.Void_SUPPORTPCH, 0)) AS Void_SUPPORTPCH, 
+                      SUM(ISNULL(dbo.Void_Debit1.Void_OTHERCHARG, 0)) AS Void_OTHERCHARG, SUM(ISNULL(dbo.Void_Debit1.Void_CONTRACHG, 0)) 
+                      AS Void_CONTRACHG, SUM(dbo.Void_Trans_Account.Void_Loss - ISNULL(dbo.Void_Debit1.Void_RENTCHARGE, 0) 
+                      - ISNULL(dbo.Void_Debit1.Void_SERVICECHG, 0) - ISNULL(dbo.Void_Debit1.Void_SUPPORTPCH, 0) - ISNULL(dbo.Void_Debit1.Void_OTHERCHARG, 0) 
+                      - ISNULL(dbo.Void_Debit1.Void_CONTRACHG, 0)) AS Void_Ungrouped, SUM(ISNULL(dbo.Void_Debit1.Void_AFFORDCHG, 0)) AS Void_AFFORDCHG
+FROM         dbo.Void_Trans_Account LEFT OUTER JOIN
+                      dbo.Void_Debit1 ON dbo.Void_Trans_Account.VTR_REFNO = dbo.Void_Debit1.VDE_VTR_REFNO
+GROUP BY dbo.Void_Trans_Account.VTR_REFNO
+;
+
+
+
+step 6
+ Trans Void  into Inter3:	select * from dbo.transactions_recent_inter2
+			insert into mh_staging.dbo.Transactions_Recent_Inter3
+			
+			
+step 6
+Trans Non Void into Inter 3:		
+			IF (SELECT COUNT(*) FROM sys.indexes WHERE name = 'cci_Transactions_Inter_Debit1') = 0
+	BEGIN
+			CREATE CLUSTERED COLUMNSTORE INDEX cci_Transactions_Inter_Debit1 ON [MH_Staging].dbo.Transactions_Inter_Debit1
+	END
+GO
+
+INSERT INTO MH_Staging.dbo.Transactions_Recent_Inter3
+	(Account_Ref, Year, Week, Amount, Debit, Received, Write_Off, RENTCHARGE, SERVICECHG, SERVICECHG_Eligible, SUPPORTPCH, OTHERCHARG, Debit_Ungrouped, Rec_Former_Acc, Rec_Current_Acc, Rec_HB, Rec_SP, Gross_Debit_Standard, Debit_Adjustment, RENTCHARGE_Std, SERVICECHG_Std, OTHERCHARG_Std, Debit_Ungrouped_Std, RENTCHARGE_Adj, SERVICECHG_Adj, SUPPORTPCH_Adj, OTHERCHARG_Adj, Debit_Ungrouped_Adj, CONTRACHG, CONTRACHG_Std, CONTRACHG_Adj, AFFORDCHG, AFFORDCHG_Std, AFFORDCHG_Adj)
+SELECT Account_Ref, Year, Week, Amount, Debit, Received, Write_Off, RENTCHARGE, SERVICECHG, SERVICECHG_Eligible, SUPPORTPCH, OTHERCHARG, Debit_Ungrouped, Rec_Former_Acc, Rec_Current_Acc, Rec_HB, Rec_SP, Debit_Standard, Debit_Adjustment, RENTCHARGE_Std, SERVICECHG_Std, OTHERCHARG_Std, Debit_Ungrouped_Std, RENTCHARGE_Adj, SERVICECHG_Adj, SUPPORTPCH_Adj, OTHERCHARG_Adj, Debit_Ungrouped_Adj, CONTRACHG, CONTRACHG_Std, CONTRACHG_Adj, AFFORDCHG, AFFORDCHG_Std, AFFORDCHG_Adj
+FROM MH_Staging.dbo.transactions_recent_inter1
+
+
+step 6
+Truncate Trans_Recent_Inter3:  truncate table Transactions_Recent_Inter3
+;
+
+
+
+ step 7
+ Inter 4:	EXEC Create_Table_Parameters  'Transactions_Recent_Inter4_Current_Year', 'Transactions_Recent_Inter4_Current_Year_vw'
+			CREATE INDEX Ix_Account_Ref ON  MH_Staging.dbo.Transactions_Recent_Inter4_Current_Year (Account_Ref)
+			CREATE INDEX Ix_Year ON  MH_Staging.dbo.Transactions_Recent_Inter4_Current_Year (Year)
+			CREATE INDEX Ix_Week ON  MH_Staging.dbo.Transactions_Recent_Inter4_Current_Year (Week)
+			
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Bal_LYE_vw]
+AS
+SELECT     Trans.Account_Ref, SUM(Trans.Debit) AS Debit_LYE, SUM(Trans.Received) AS Received_LYE, SUM(Trans.Write_Off) AS Write_Off_LYE, 
+                      SUM(Trans.Debit) - SUM(Trans.Received) - SUM(Trans.Write_Off) AS Balance_LYE, 
+                      dbo.Time_Fin_Calendar_Latest_Week_All_Years.Year AS Last_Year
+FROM         dbo.Transactions_Inter2 AS Trans INNER JOIN
+                      dbo.Time_Fin_Calendar_Latest_Week_All_Years ON Trans.Year <= dbo.Time_Fin_Calendar_Latest_Week_All_Years.Last_Year
+WHERE     (Trans.Account_Ref <> '0') AND (Trans.Account_Ref <> '1')
+GROUP BY Trans.Account_Ref, dbo.Time_Fin_Calendar_Latest_Week_All_Years.Year
+;
+			
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Bal_LYE_Week]
+AS
+SELECT     TOP (100) PERCENT dbo.Transactions_Recent_Inter_Bal_LYE.Account_Ref, Cal.Year, Cal.Week, dbo.Transactions_Recent_Inter_Bal_LYE.Debit_LYE, 
+                      dbo.Transactions_Recent_Inter_Bal_LYE.Write_Off_LYE, dbo.Transactions_Recent_Inter_Bal_LYE.Balance_LYE, 
+                      dbo.Transactions_Recent_Inter_Bal_LYE.Received_LYE
+FROM         dbo.Transactions_Recent_Inter_Bal_LYE INNER JOIN
+                      dbo.Time_Fin_Calendar AS Cal ON dbo.Transactions_Recent_Inter_Bal_LYE.Last_Year = Cal.Year
+WHERE     (Cal.YTD_Inc = 'Y') AND (dbo.Transactions_Recent_Inter_Bal_LYE.Balance_LYE <> 0) AND (Cal.Year >= 2007)
+;
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_YTD_Current_Year_vw]
+AS
+SELECT     TOP (100) PERCENT Trans.Account_Ref, Trans.Year, dbo.Time_Fin_Cal_YTD_Calc.Week, SUM(Trans.Amount) AS Amount_YTD, SUM(Trans.Debit) 
+                      AS Debit_YTD, SUM(Trans.Received) AS Received_YTD, SUM(Trans.Write_Off) AS Write_Off_YTD, SUM(Trans.Void_Loss) AS Void_Loss_YTD, 
+                      SUM(Trans.RENTCHARGE) AS RENTCHARGE_YTD, SUM(Trans.SERVICECHG) AS SERVICECHG_YTD, SUM(Trans.SUPPORTPCH) 
+                      AS SUPPORTPCH_YTD, SUM(Trans.OTHERCHARG) AS OTHERCHARG_YTD, SUM(Trans.CONTRACHG) AS CONTRACHG_YTD, SUM(Trans.AFFORDCHG) 
+                      AS AFFORDCHG_YTD, SUM(Trans.Debit_Ungrouped) AS Debit_Ungrouped_YTD, SUM(Trans.Rec_Former_Acc) AS Rec_Former_Acc_YTD, 
+                      SUM(Trans.Rec_Current_Acc) AS Rec_Current_Acc_YTD, SUM(Trans.Rec_HB) AS Rec_HB_YTD, SUM(Trans.Rec_SP) AS Rec_SP_YTD, 
+                      SUM(Trans.Rec_Acc_Holder) AS Rec_Acc_Holder_YTD, SUM(Trans.Void_Loss_Available) AS Void_Loss_Available_YTD, 
+                      SUM(Trans.Void_Loss_Unavailable) AS Void_Loss_Unavailable_YTD
+FROM         dbo.Transactions_Recent_Inter3 AS Trans INNER JOIN
+                      dbo.Time_Fin_Cal_YTD_Calc ON Trans.Year = dbo.Time_Fin_Cal_YTD_Calc.Year AND 
+                      Trans.Week = dbo.Time_Fin_Cal_YTD_Calc.Week_Include INNER JOIN
+                      dbo.Current_Year ON Trans.Year = dbo.Current_Year.year
+GROUP BY Trans.Account_Ref, Trans.Year, dbo.Time_Fin_Cal_YTD_Calc.Week
+;
+			
+CREATE VIEW [dbo].[Transactions_Recent_Inter4_Current_Year_vw]
+AS
+SELECT     TOP (100) PERCENT ISNULL(Trans_YTD.Account_Ref, Tran_Bal.Account_Ref) AS Account_Ref, ISNULL(Trans_YTD.Year, Tran_Bal.Year) AS Year, 
+                      ISNULL(Trans_YTD.Week, Tran_Bal.Week) AS Week, Trans3.Amount, ISNULL(Tran_Bal.Balance_LYE, 0) + ISNULL(Trans_YTD.Debit_YTD, 0) 
+                      - ISNULL(Trans_YTD.Received_YTD, 0) - ISNULL(Trans_YTD.Write_Off_YTD, 0) AS Balance, Trans3.Debit, Trans3.Received, Trans3.Write_Off, 
+                      Trans3.Void_Loss, ISNULL(Trans3.Debit, 0) + ISNULL(Trans3.Void_Loss, 0) AS Gross_Debit, Trans3.RENTCHARGE, Trans3.SERVICECHG, 
+                      Trans3.SERVICECHG_Eligible, Trans3.SUPPORTPCH, Trans3.OTHERCHARG, Trans3.CONTRACHG, Trans3.AFFORDCHG, Trans3.Debit_Ungrouped, 
+                      Trans3.Rec_Former_Acc, Trans3.Rec_Current_Acc, Trans3.Rec_HB, Trans3.Rec_SP, Trans3.Rec_Acc_Holder, Trans3.Void_Loss_Available, 
+                      Trans3.Void_Loss_Unavailable, Trans3.Gross_Debit_Standard, Trans3.Debit_Adjustment, Trans3.RENTCHARGE_Std, Trans3.SERVICECHG_Std, 
+                      Trans3.SUPPORTPCH_Std, Trans3.OTHERCHARG_Std, Trans3.CONTRACHG_Std, Trans3.AFFORDCHG_Std, Trans3.Debit_Ungrouped_Std, 
+                      Trans3.RENTCHARGE_Adj, Trans3.SERVICECHG_Adj, Trans3.SUPPORTPCH_Adj, Trans3.OTHERCHARG_Adj, Trans3.CONTRACHG_Adj, 
+                      Trans3.AFFORDCHG_Adj, Trans3.Debit_Ungrouped_Adj, Trans3.Void_RENTCHARGE, Trans3.Void_SERVICECHG, Trans3.Void_SERVICECHG_Eligible, 
+                      Trans3.Void_SUPPORTPCH, Trans3.Void_OTHERCHARG, Trans3.Void_CONTRACHG, Trans3.Void_AFFORDCHG, Trans3.Void_Ungrouped, 
+                      Trans3.Available_RENTCHARGE_Std, Trans3.Available_SERVICECHG_Std, Trans3.Available_SUPPORTPCH_Std, Trans3.Available_OTHERCHARG_Std, 
+                      Trans3.Available_CONTRACHG_Std, Trans3.Available_AFFORDCHG_Std, Trans3.Available_Ungrouped_Std, Trans3.Available_RENTCHARGE_Adj, 
+                      Trans3.Available_SERVICECHG_Adj, Trans3.Available_SUPPORTPCH_Adj, Trans3.Available_OTHERCHARG_Adj, Trans3.Available_CONTRACHG_Adj, 
+                      Trans3.Available_AFFORDCHG_Adj, Trans3.Available_Ungrouped_Adj, Trans3.Unavailable_RENTCHARGE_Std, Trans3.Unavailable_SERVICECHG_Std, 
+                      Trans3.Unavailable_SUPPORTPCH_Std, Trans3.Unavailable_OTHERCHARG_Std, Trans3.Unavailable_CONTRACHG_Std, 
+                      Trans3.Unavailable_AFFORDCHG_Std, Trans3.Unavailable_Ungrouped_Std, Trans3.Unavailable_RENTCHARGE_Adj, 
+                      Trans3.Unavailable_SERVICECHG_Adj, Trans3.Unavailable_SUPPORTPCH_Adj, Trans3.Unavailable_OTHERCHARG_Adj, 
+                      Trans3.UNavailable_CONTRACHG_Adj, Trans3.Unavailable_AFFORDCHG_Adj, Trans3.Unavailable_Ungrouped_Adj, Trans_YTD.Amount_YTD, 
+                      Trans_YTD.Debit_YTD, Trans_YTD.Received_YTD, Trans_YTD.Write_Off_YTD, Trans_YTD.Void_Loss_YTD, ISNULL(Trans_YTD.Debit_YTD, 0) 
+                      + ISNULL(Trans_YTD.Void_Loss_YTD, 0) AS Gross_Debit_YTD, Trans_YTD.RENTCHARGE_YTD, Trans_YTD.SERVICECHG_YTD, 
+                      Trans_YTD.SUPPORTPCH_YTD, Trans_YTD.OTHERCHARG_YTD, Trans_YTD.CONTRACHG_YTD, Trans_YTD.AFFORDCHG_YTD, 
+                      Trans_YTD.Debit_Ungrouped_YTD, Trans_YTD.Rec_Former_Acc_YTD, Trans_YTD.Rec_Current_Acc_YTD, Trans_YTD.Rec_HB_YTD, 
+                      Trans_YTD.Rec_SP_YTD, Trans_YTD.Rec_Acc_Holder_YTD, Trans_YTD.Void_Loss_Available_YTD, Trans_YTD.Void_Loss_Unavailable_YTD, 
+                      Tran_Bal.Debit_LYE, Tran_Bal.Received_LYE, Tran_Bal.Write_Off_LYE, Tran_Bal.Balance_LYE
+FROM         dbo.Transactions_Recent_Inter_Bal_LYE_Week AS Tran_Bal FULL OUTER JOIN
+                      dbo.Transactions_Recent_Inter3 AS Trans3 RIGHT OUTER JOIN    
+                      dbo.Transactions_Recent_Inter_YTD_Current_Year AS Trans_YTD ON Trans3.Account_Ref = Trans_YTD.Account_Ref AND 
+                      Trans3.Year = Trans_YTD.Year AND Trans3.Week = Trans_YTD.Week ON Tran_Bal.Account_Ref = Trans_YTD.Account_Ref AND 
+                      Tran_Bal.Week = Trans_YTD.Week AND Tran_Bal.Year = Trans_YTD.Year
+WHERE     (ISNULL(Trans_YTD.Year, Tran_Bal.Year) IN
+                          (SELECT     year
+                            FROM          dbo.Current_Year))
+;
+
+
+
+
+step 8
+Create Inter Notional 2012: Exec Create_Table_Parameters  'Transactions_Recent_Inter_Notional','Transactions_Recent_Inter_Notional_vw_2012'
+
+CREATE INDEX Ix_Notional_Account_Ref ON  MH_Staging.dbo.Transactions_Recent_Inter_Notional (Account_Ref)
+CREATE INDEX Ix_Notional_Year ON  MH_Staging.dbo.Transactions_Recent_Inter_Notional (Year)
+CREATE INDEX Ix_Notional_Week ON  MH_Staging.dbo.Transactions_Recent_Inter_Notional (Week)
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Notional_vw_2012]
+AS
+SELECT     dbo.Accounts.Account_Ref, SUM(Balances.ABA_NOTIONAL_BALANCE) AS Notional_Balance, Admin_Periods.APE_AYE_YEAR AS Year, 
+                      Admin_Periods.APE_PERIOD_NO AS Week, CASE WHEN AccNo_Recent.ABA_RAC_ACCNO IS NULL THEN 'N' ELSE 'Y' END AS Acc_Bal_Recent
+FROM         (SELECT     ABA_RAC_ACCNO, ABA_DATE, ABA_NOTIONAL_BALANCE
+                       FROM          dbo.ACCOUNT_BALANCES AS ACCOUNT_BALANCES
+                       WHERE      (ABA_DATE > CONVERT(DATETIME, '2013-03-31 00:00:00', 102))) AS Balances INNER JOIN
+                      dbo.Accounts ON Balances.ABA_RAC_ACCNO = dbo.Accounts.RAC_ACCNO INNER JOIN
+                      dbo.Admin_Periods_Bal AS Admin_Periods ON dbo.Accounts.REN_Code = Admin_Periods.APE_AYE_AUN_CODE LEFT OUTER JOIN
+                          (SELECT     ABA_RAC_ACCNO
+                            FROM          dbo.ACCOUNT_BALANCES AS ACCOUNT_BALANCES_1
+                            WHERE      (ABA_DATE > CONVERT(DATETIME, '2013-03-31 00:00:00', 102)) AND (ABA_NOTIONAL_BALANCE <> 0)
+                            GROUP BY ABA_RAC_ACCNO) AS AccNo_Recent ON dbo.Accounts.RAC_ACCNO = AccNo_Recent.ABA_RAC_ACCNO
+WHERE     (dbo.Accounts.Account_Ref <> '0') AND (dbo.Accounts.Account_Ref <> '1') AND (Balances.ABA_DATE BETWEEN Admin_Periods.APE_START_DATE AND 
+                      Admin_Periods.APE_END_DATE) AND (Admin_Periods.APE_AYE_YEAR >= 2013)
+GROUP BY CASE WHEN AccNo_Recent.ABA_RAC_ACCNO IS NULL THEN 'N' ELSE 'Y' END, Admin_Periods.APE_AYE_YEAR, Admin_Periods.APE_PERIOD_NO, 
+                      dbo.Accounts.Account_Ref
+;
+
+
+step 9
+ Create Inter5:	EXEC Create_Table_Parameters  'Transactions_Recent_Inter5_Current_Year', 'Transactions_Recent_Inter5_Current_Year_vw'
+			CREATE INDEX Ix_Account_Ref ON  MH_Staging.dbo.Transactions_Recent_Inter5_Current_Year (Account_Ref)
+			CREATE INDEX Ix_Year ON  MH_Staging.dbo.Transactions_Recent_Inter5_Current_Year (Year)
+			CREATE INDEX Ix_Week ON  MH_Staging.dbo.Transactions_Recent_Inter5_Current_Year (Week)
+			
+CREATE VIEW [dbo].[Transactions_Recent_Inter5_Current_Year_vw]
+AS
+SELECT     TOP (100) PERCENT ISNULL(Notional.Account_Ref, Inter4.Account_Ref) AS Account_Ref, ISNULL(Notional.Year, Inter4.Year) AS Year, 
+                      ISNULL(Notional.Week, Inter4.Week) AS Week, ISNULL(Notional.Notional_Balance, Inter4.Balance) AS Notional_Balance, ISNULL(Inter4.Balance, 0) 
+                      AS Balance, ISNULL(Inter4.Amount, 0) AS Amount, ISNULL(Inter4.Debit, 0) AS Debit, ISNULL(Inter4.Received, 0) AS Received, ISNULL(Inter4.Write_Off, 
+                      0) AS Write_Off, ISNULL(Inter4.Void_Loss, 0) AS Void_Loss, ISNULL(Inter4.Gross_Debit, 0) AS Gross_Debit, ISNULL(Inter4.RENTCHARGE, 0) 
+                      AS RENTCHARGE, ISNULL(Inter4.SERVICECHG, 0) AS SERVICECHG, ISNULL(Inter4.SERVICECHG_Eligible, 0) AS SERVICECHG_Eligible, 
+                      ISNULL(Inter4.SUPPORTPCH, 0) AS SUPPORTPCH, ISNULL(Inter4.OTHERCHARG, 0) AS OTHERCHARG, ISNULL(Inter4.CONTRACHG, 0) AS CONTRACHG, 
+                      ISNULL(Inter4.AFFORDCHG, 0) AS AFFORDCHG, ISNULL(Inter4.Debit_Ungrouped, 0) AS Debit_Ungrouped, ISNULL(Inter4.Rec_Former_Acc, 0) 
+                      AS Rec_Former_Acc, ISNULL(Inter4.Rec_Current_Acc, 0) AS Rec_Current_Acc, ISNULL(Inter4.Rec_HB, 0) AS Rec_HB, ISNULL(Inter4.Rec_SP, 0) 
+                      AS Rec_SP, ISNULL(Inter4.Rec_Acc_Holder, 0) AS Rec_Acc_Holder, ISNULL(Inter4.Void_Loss_Available, 0) AS Void_Loss_Available, 
+                      ISNULL(Inter4.Void_Loss_Unavailable, 0) AS Void_Loss_Unavailable, ISNULL(Inter4.Gross_Debit_Standard, 0) AS Gross_Debit_Standard, 
+                      ISNULL(Inter4.Debit_Adjustment, 0) AS Debit_Adjustment, ISNULL(Inter4.RENTCHARGE_Std, 0) AS RENTCHARGE_Std, ISNULL(Inter4.SERVICECHG_Std, 
+                      0) AS SERVICECHG_Std, ISNULL(Inter4.SUPPORTPCH_Std, 0) AS SUPPORTPCH_Std, ISNULL(Inter4.OTHERCHARG_Std, 0) AS OTHERCHARG_Std, 
+                      ISNULL(Inter4.CONTRACHG_Std, 0) AS CONTRACHG_Std, ISNULL(Inter4.AFFORDCHG_Std, 0) AS AFFORDCHG_Std, 
+                      ISNULL(Inter4.Debit_Ungrouped_Std, 0) AS Debit_Ungrouped_Std, ISNULL(Inter4.RENTCHARGE_Adj, 0) AS RENTCHARGE_Adj, 
+                      ISNULL(Inter4.SERVICECHG_Adj, 0) AS SERVICECHG_Adj, ISNULL(Inter4.SUPPORTPCH_Adj, 0) AS SUPPORTPCH_Adj, 
+                      ISNULL(Inter4.OTHERCHARG_Adj, 0) AS OTHERCHARG_Adj, ISNULL(Inter4.CONTRACHG_Adj, 0) AS CONTRACHG_Adj, ISNULL(Inter4.AFFORDCHG_Adj, 
+                      0) AS AFFORDCHG_Adj, ISNULL(Inter4.Debit_Ungrouped_Adj, 0) AS Debit_Ungrouped_Adj, ISNULL(Inter4.Void_RENTCHARGE, 0) 
+                      AS Void_RENTCHARGE, ISNULL(Inter4.Void_SERVICECHG, 0) AS Void_SERVICECHG, ISNULL(Inter4.Void_SERVICECHG_Eligible, 0) 
+                      AS Void_SERVICECHG_Eligible, ISNULL(Inter4.Void_SUPPORTPCH, 0) AS Void_SUPPORTPCH, ISNULL(Inter4.Void_OTHERCHARG, 0) 
+                      AS Void_OTHERCHARG, ISNULL(Inter4.Void_CONTRACHG, 0) AS Void_CONTRACHG, ISNULL(Inter4.Void_AFFORDCHG, 0) AS Void_AFFORDCHG, 
+                      ISNULL(Inter4.Void_Ungrouped, 0) AS Void_Ungrouped, ISNULL(Inter4.Available_RENTCHARGE_Std, 0) AS Available_RENTCHARGE_Std, 
+                      ISNULL(Inter4.Available_SERVICECHG_Std, 0) AS Available_SERVICECHG_Std, ISNULL(Inter4.Available_SUPPORTPCH_Std, 0) 
+                      AS Available_SUPPORTPCH_Std, ISNULL(Inter4.Available_OTHERCHARG_Std, 0) AS Available_OTHERCHARG_Std, 
+                      ISNULL(Inter4.Available_CONTRACHG_Std, 0) AS Available_CONTRACHG_Std, ISNULL(Inter4.Available_AFFORDCHG_Std, 0) 
+                      AS Available_AFFORDCHG_Std, ISNULL(Inter4.Available_Ungrouped_Std, 0) AS Available_Ungrouped_Std, ISNULL(Inter4.Available_RENTCHARGE_Adj, 
+                      0) AS Available_RENTCHARGE_Adj, ISNULL(Inter4.Available_SERVICECHG_Adj, 0) AS Available_SERVICECHG_Adj, 
+                      ISNULL(Inter4.Available_SUPPORTPCH_Adj, 0) AS Available_SUPPORTPCH_Adj, ISNULL(Inter4.Available_OTHERCHARG_Adj, 0) 
+                      AS Available_OTHERCHARG_Adj, ISNULL(Inter4.Available_CONTRACHG_Adj, 0) AS Available_CONTRACHG_Adj, 
+                      ISNULL(Inter4.Available_AFFORDCHG_Adj, 0) AS Available_AFFORDCHG_Adj, ISNULL(Inter4.Available_Ungrouped_Adj, 0) AS Available_Ungrouped_Adj,
+                       ISNULL(Inter4.Unavailable_RENTCHARGE_Std, 0) AS Unavailable_RENTCHARGE_Std, ISNULL(Inter4.Unavailable_SERVICECHG_Std, 0) 
+                      AS Unavailable_SERVICECHG_Std, ISNULL(Inter4.Unavailable_SUPPORTPCH_Std, 0) AS Unavailable_SUPPORTPCH_Std, 
+                      ISNULL(Inter4.Unavailable_OTHERCHARG_Std, 0) AS Unavailable_OTHERCHARG_Std, ISNULL(Inter4.Unavailable_CONTRACHG_Std, 0) 
+                      AS Unavailable_CONTRACHG_Std, ISNULL(Inter4.Unavailable_AFFORDCHG_Std, 0) AS Unavailable_AFFORDCHG_Std, 
+                      ISNULL(Inter4.Unavailable_Ungrouped_Std, 0) AS Unavailable_Ungrouped_Std, ISNULL(Inter4.Unavailable_RENTCHARGE_Adj, 0) 
+                      AS Unavailable_RENTCHARGE_Adj, ISNULL(Inter4.Unavailable_SERVICECHG_Adj, 0) AS Unavailable_SERVICECHG_Adj, 
+                      ISNULL(Inter4.Unavailable_SUPPORTPCH_Adj, 0) AS Unavailable_SUPPORTPCH_Adj, ISNULL(Inter4.Unavailable_OTHERCHARG_Adj, 0) 
+                      AS Unavailable_OTHERCHARG_Adj, ISNULL(Inter4.UNavailable_CONTRACHG_Adj, 0) AS Unavailable_CONTRACHG_Adj, 
+                      ISNULL(Inter4.Unavailable_AFFORDCHG_Adj, 0) AS Unavailable_AFFORDCHG_Adj, ISNULL(Inter4.Unavailable_Ungrouped_Adj, 0) 
+                      AS Unavailable_Ungrouped_Adj, ISNULL(Inter4.Amount_YTD, 0) AS Amount_YTD, ISNULL(Inter4.Debit_YTD, 0) AS Debit_YTD, 
+                      ISNULL(Inter4.Received_YTD, 0) AS Received_YTD, ISNULL(Inter4.Write_Off_YTD, 0) AS Write_Off_YTD, ISNULL(Inter4.Void_Loss_YTD, 0) 
+                      AS Void_Loss_YTD, ISNULL(Inter4.Gross_Debit_YTD, 0) AS Gross_Debit_YTD, ISNULL(Inter4.RENTCHARGE_YTD, 0) AS RENTCHARGE_YTD, 
+                      ISNULL(Inter4.SERVICECHG_YTD, 0) AS SERVICECHG_YTD, ISNULL(Inter4.SUPPORTPCH_YTD, 0) AS SUPPORTPCH_YTD, 
+                      ISNULL(Inter4.OTHERCHARG_YTD, 0) AS OTHERCHARG_YTD, ISNULL(Inter4.CONTRACHG_YTD, 0) AS CONTRACHG_YTD, 
+                      ISNULL(Inter4.AFFORDCHG_YTD, 0) AS AFFORDCHG_YTD, ISNULL(Inter4.Debit_Ungrouped_YTD, 0) AS Debit_Ungrouped_YTD, 
+                      ISNULL(Inter4.Rec_Former_Acc_YTD, 0) AS Rec_Former_Acc_YTD, ISNULL(Inter4.Rec_Current_Acc_YTD, 0) AS Rec_Current_Acc_YTD, 
+                      ISNULL(Inter4.Rec_HB_YTD, 0) AS Rec_HB_YTD, ISNULL(Inter4.Rec_SP_YTD, 0) AS Rec_SP_YTD, ISNULL(Inter4.Rec_Acc_Holder_YTD, 0) 
+                      AS Rec_Acc_Holder_YTD, ISNULL(Inter4.Void_Loss_Available_YTD, 0) AS Void_Loss_Available_YTD, ISNULL(Inter4.Void_Loss_Unavailable_YTD, 0) 
+                      AS Void_Loss_Unavailable_YTD, ISNULL(Inter4.Debit_LYE, 0) AS Debit_LYE, ISNULL(Inter4.Received_LYE, 0) AS Received_LYE, 
+                      ISNULL(Inter4.Write_Off_LYE, 0) AS Write_Off_LYE, ISNULL(Inter4.Balance_LYE, 0) AS Balance_LYE, 
+                      CASE WHEN Balance > 0 THEN Balance ELSE 0 END AS Debit_Balance, CASE WHEN Balance < 0 THEN Balance ELSE 0 END AS Credit_Balance
+FROM         dbo.Transactions_Recent_Inter4_Current_Year AS Inter4 FULL OUTER JOIN
+                      dbo.Transactions_Recent_Inter_Notional AS Notional ON Inter4.Account_Ref = Notional.Account_Ref AND Inter4.Year = Notional.Year AND 
+                      Inter4.Week = Notional.Week
+WHERE     (Notional.Acc_Bal_Recent = 'Y') AND (ISNULL(Notional.Year, Inter4.Year) IN
+                          (SELECT     year
+                            FROM          dbo.Current_Year)) OR
+                      (ISNULL(Notional.Year, Inter4.Year) IN
+                          (SELECT     year
+                            FROM          dbo.Current_Year AS Current_year_1)) AND (NOT (Inter4.Account_Ref IS NULL))
+;
+	
+	
+	
+	
+ step 9
+ Recent_Inter6:	DELETE FROM Transactions_Recent_Inter6_New
+			WHERE [Year] IN
+			(SELECT Year
+			FROM Current_Year)
+			GO
+
+			--adding overhead on insert
+			DROP INDEX IF EXISTS Ix_Account_Ref ON MH_Staging.dbo.Transactions_Recent_Inter6_New 
+			DROP INDEX IF EXISTS Ix_Week ON MH_Staging.dbo.Transactions_Recent_Inter6_New
+			DROP INDEX IF EXISTS Ix_Year ON MH_Staging.dbo.Transactions_Recent_Inter6_New
+
+
+			IF (SELECT COUNT(*) FROM sys.indexes WHERE name = 'cci_Inter5CurrentYear') = 0
+					BEGIN
+							CREATE CLUSTERED COLUMNSTORE INDEX cci_Inter5CurrentYear ON MH_Staging.dbo.Transactions_Recent_Inter5_Current_Year
+					END
+
+
+			INSERT INTO Transactions_Recent_Inter6_New
+			SELECT *
+			FROM Transactions_Recent_Inter6_Current_Year_vw
+
+
+			--recreate dropped indexes
+				CREATE INDEX Ix_Account_Ref ON MH_Staging.dbo.Transactions_Recent_Inter6_New (Account_Ref)
+				CREATE INDEX Ix_Year ON MH_Staging.dbo.Transactions_Recent_Inter6_New (Year)
+				CREATE INDEX Ix_Week ON MH_Staging.dbo.Transactions_Recent_Inter6_New (Week)
+;
+
+
+
+
+ step 10
+ Staging Acc Detail:	EXEC Create_Table_Parameters  'Transactions_Recent_Account_Detail_New','Transactions_Recent_Inter7_New'
+			CREATE INDEX Ix_Account_Ref ON  Transactions_Recent_Account_Detail_New (Account_Ref)
+			CREATE INDEX Ix_Year ON  Transactions_Recent_Account_Detail_New (Year)
+			CREATE INDEX Ix_Week ON  Transactions_Recent_Account_Detail_New (Week)
+			
+CREATE VIEW [dbo].[Admin_Periods_Bal]
+AS
+SELECT     dbo.ADMIN_PERIODS.*
+FROM         dbo.ADMIN_PERIODS
+WHERE     (APE_ADMIN_PERIOD_TYPE = 'BAL')
+;
+					
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter7_New]
+AS
+SELECT     TOP (100) PERCENT Trans.Account_Ref, Trans.Year, Trans.Week, 
+                      CASE WHEN dbo.Accounts.Account_End_Date < Admin_Period.APE_START_DATE THEN 'Former Account' ELSE 'Current Account' END AS Acc_Status_At_Time,
+                       Trans.Notional_Balance, Trans.Balance, Trans.Amount, Trans.Debit, Trans.Received, Trans.Write_Off, Trans.Void_Loss, Trans.Gross_Debit, 
+                      Trans.RENTCHARGE, Trans.SERVICECHG, Trans.SERVICECHG_Eligible, Trans.SUPPORTPCH, Trans.OTHERCHARG, Trans.CONTRACHG, 
+                      Trans.AFFORDCHG, Trans.Debit_Ungrouped, Trans.Rec_Former_Acc, Trans.Rec_Current_Acc, Trans.Rec_HB, Trans.Rec_SP, Trans.Rec_Acc_Holder, 
+                      Trans.Void_Loss_Available, Trans.Void_Loss_Unavailable, Trans.Gross_Debit_Standard, Trans.Debit_Adjustment, Trans.Debit_Balance, 
+                      Trans.Credit_Balance, Trans.RENTCHARGE_Std, Trans.SERVICECHG_Std, Trans.SUPPORTPCH_Std, Trans.OTHERCHARG_Std, 
+                      Trans.CONTRACHG_Std, Trans.AFFORDCHG_Std, Trans.Debit_Ungrouped_Std, Trans.RENTCHARGE_Adj, Trans.SERVICECHG_Adj, 
+                      Trans.SUPPORTPCH_Adj, Trans.OTHERCHARG_Adj, Trans.CONTRACHG_Adj, Trans.AFFORDCHG_Adj, Trans.Debit_Ungrouped_Adj, 
+                      Trans.Void_RENTCHARGE, Trans.Void_SERVICECHG, Trans.Void_SERVICECHG_Eligible, Trans.Void_SUPPORTPCH, Trans.Void_OTHERCHARG, 
+                      Trans.Void_CONTRACHG, Trans.Void_AFFORDCHG, Trans.Void_Ungrouped, Trans.Available_RENTCHARGE_Std, Trans.Available_SERVICECHG_Std, 
+                      Trans.Available_SUPPORTPCH_Std, Trans.Available_OTHERCHARG_Std, Trans.Available_CONTRACHG_Std, Trans.Available_AFFORDCHG_Std, 
+                      Trans.Available_Ungrouped_Std, Trans.Available_RENTCHARGE_Adj, Trans.Available_SERVICECHG_Adj, Trans.Available_SUPPORTPCH_Adj, 
+                      Trans.Available_OTHERCHARG_Adj, Trans.Available_CONTRACHG_Adj, Trans.Available_AFFORDCHG_Adj, Trans.Available_Ungrouped_Adj, 
+                      Trans.Unavailable_RENTCHARGE_Std, Trans.Unavailable_SERVICECHG_Std, Trans.Unavailable_SUPPORTPCH_Std, 
+                      Trans.Unavailable_OTHERCHARG_Std, Trans.Unavailable_CONTRACHG_Std, Trans.Unavailable_AFFORDCHG_Std, 
+                      Trans.Unavailable_Ungrouped_Std, Trans.Unavailable_RENTCHARGE_Adj, Trans.Unavailable_SERVICECHG_Adj, 
+                      Trans.Unavailable_SUPPORTPCH_Adj, Trans.Unavailable_OTHERCHARG_Adj, Trans.Unavailable_CONTRACHG_Adj, 
+                      Trans.Unavailable_AFFORDCHG_Adj, Trans.Unavailable_Ungrouped_Adj, Trans.Gross_Rent, Trans.Gross_Rent_Wkly_Eqv, Trans.HB_Rebate, 
+                      Trans.Net_Rent, Trans.Net_Rent_Wkly_Eqv, Trans.Amount_YTD, Trans.Debit_YTD, Trans.Received_YTD, Trans.Write_Off_YTD, 
+                      Trans.Void_Loss_YTD, Trans.Gross_Debit_YTD, Trans.RENTCHARGE_YTD, Trans.SERVICECHG_YTD, Trans.SUPPORTPCH_YTD, 
+                      Trans.OTHERCHARG_YTD, Trans.CONTRACHG_YTD, Trans.AFFORDCHG_YTD, Trans.Debit_Ungrouped_YTD, Trans.Rec_Former_Acc_YTD, 
+                      Trans.Rec_Current_Acc_YTD, Trans.Rec_HB_YTD, Trans.Rec_SP_YTD, Trans.Rec_Acc_Holder_YTD, Trans.Void_Loss_Available_YTD, 
+                      Trans.Void_Loss_Unavailable_YTD, Trans.Debit_LYE, Trans.Received_LYE, Trans.Write_Off_LYE, Trans.Balance_LYE, Trans.Annual_Debit, 
+                      CASE WHEN dbo.Accounts.Account_End_Date < Admin_Period.APE_START_DATE THEN Trans.Debit_Balance ELSE 0 END AS Debit_Balance_Former_Acc,
+                       CASE WHEN dbo.Accounts.Account_End_Date < Admin_Period.APE_START_DATE THEN Trans.Credit_Balance ELSE 0 END AS Credit_Balance_Former_Acc,
+                       CASE WHEN dbo.Accounts.Account_End_Date < Admin_Period.APE_START_DATE THEN 0 ELSE Trans.Debit_Balance END AS Debit_Balance_Current_Acc,
+                       CASE WHEN dbo.Accounts.Account_End_Date < Admin_Period.APE_START_DATE THEN 0 ELSE Trans.Credit_Balance END AS Credit_Balance_Current_Acc
+FROM         dbo.Transactions_Recent_Inter6_New AS Trans INNER JOIN
+                      dbo.Admin_Periods_Bal AS Admin_Period ON Trans.Year = Admin_Period.APE_AYE_YEAR AND 
+                      Trans.Week = Admin_Period.APE_PERIOD_NO INNER JOIN
+                      dbo.Accounts ON Trans.Account_Ref = dbo.Accounts.Account_Ref AND Admin_Period.APE_AYE_AUN_CODE = dbo.Accounts.REN_Code
+WHERE     (Trans.Year >= 2012)
+ORDER BY Trans.Account_Ref, Trans.Year, Trans.Week
+;
+
+
+
+ step 11 
+ Load Acc_Detail: 	EXEC Create_Table_Parameters_MH_Staging_2_DW Transactions_Recent_Account_Detail, Transactions_Recent_Account_Detail_New
+ 
+ CREATE PROCEDURE [dbo].[Create_Table_Parameters_MH_Staging_2_DW] (@TableName varchar(60), @ViewName varchar(60))
+AS
+BEGIN
+
+
+Declare @cmd1 nvarchar(800), @cmd2 nvarchar(800)
+
+
+SET @cmd1 ='IF EXISTS (select * from MH_Datawarehouse.dbo.sysobjects 
+			where name='''+@TableName+'''
+	 and xtype=''U'' )  DROP TABLE MH_Datawarehouse.dbo.'+ @TableName
+
+SET @cmd2 ='SELECT * INTO MH_Datawarehouse.dbo.'+@TableName + ' FROM MH_Staging.dbo.'+@ViewName
+
+Print 'Input TableName ' + @TableName
+Print 'Input ViewName ' + @ViewName
+Print 'Command 1 '+ @cmd1
+Print 'Command 2 '+ @cmd2
+
+Execute sp_executesql @cmd1
+Execute sp_executesql @cmd2
+
+End
+;
