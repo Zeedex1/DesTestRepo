@@ -286,3 +286,55 @@ FROM         (SELECT     Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE
 WHERE     (dbo.Accounts.Account_Type_Code = 'Void')
 GROUP BY T1.VTR_PRO_REFNO, T1.VTR_EFFECTIVE_DATE
 GO
+
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_HB]
+AS
+SELECT     TOP 100 PERCENT Account_Ref, RAC_ACCNO, Year, Week, SUM(HB_Rebate) AS HB_Rebate, SUM(HB_Rebate) * 4 AS HB_Rebate_4Wks, 
+                      CONVERT(decimal(10, 2), ROUND(SUM(HB_Rebate) * 4.3333333, 2)) AS HB_Rebate_Monthly
+FROM         dbo.HB_Rebate_Recent_Claimant
+GROUP BY Account_Ref, Year, Week, RAC_ACCNO
+ORDER BY Account_Ref, Year, Week
+GO
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Gross_vw]
+AS
+SELECT     TOP (100) PERCENT dbo.Accounts.Account_Ref, dbo.Accounts.RAC_ACCNO, dbo.Accounts.REN_Code, Cal.Year, Cal.Week, 
+                      SUM(dbo.SUMMARY_RENTS.SRE_GROSS_RENT) AS Gross_Rent, dbo.Weekly_Eqv(CASE WHEN Accounts.REN_Code IN ('RENQUARTER0A', 
+                      'RENQUARTER0B') THEN 'REN_MONTHLY' ELSE Accounts.REN_Code END, SUM(dbo.SUMMARY_RENTS.SRE_GROSS_RENT)) 
+                      AS Gross_Rent_Wkly_Eqv
+FROM         dbo.SUMMARY_RENTS INNER JOIN
+                      dbo.Time_Fin_Calendar AS Cal ON dbo.SUMMARY_RENTS.SRE_START_DATE <= Cal.Weekly_End_Date INNER JOIN
+                      dbo.Accounts ON dbo.SUMMARY_RENTS.SRE_RAC_ACCNO = dbo.Accounts.RAC_ACCNO
+WHERE     (Cal.Year >= 2007) AND (Cal.YTD_Inc = 'y') AND (dbo.SUMMARY_RENTS.SRE_END_DATE IS NULL) OR
+                      (Cal.Year >= 2007) AND (Cal.YTD_Inc = 'y') AND (dbo.SUMMARY_RENTS.SRE_END_DATE >= Cal.Weekly_End_Date)
+GROUP BY Cal.Year, Cal.Week, dbo.Accounts.Account_Ref, dbo.Accounts.RAC_ACCNO, dbo.Accounts.REN_Code
+GO
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Mthly_Gross_Db_vw]
+AS
+SELECT     TOP 100 PERCENT Trans.Account_Ref, dbo.Time_Fin_Calendar.Year, dbo.Time_Fin_Calendar.Cal_Month, SUM(Trans.Gross_Debit_Standard) 
+                      AS Monthly_Gross_Debit_Standard
+FROM         dbo.Transactions_Recent_Inter3 AS Trans INNER JOIN
+                      dbo.Time_Fin_Calendar ON Trans.Year = dbo.Time_Fin_Calendar.Year AND Trans.Week = dbo.Time_Fin_Calendar.Week INNER JOIN
+                      dbo.Accounts ON Trans.Account_Ref = dbo.Accounts.Account_Ref
+WHERE     (dbo.Accounts.REN_Code = 'ren_monthly')
+GROUP BY dbo.Time_Fin_Calendar.Cal_Month, dbo.Time_Fin_Calendar.Year, Trans.Account_Ref
+GO
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Qtrly_Gross_Db]
+AS
+SELECT     TOP (100) PERCENT Trans.Account_Ref, dbo.Time_Fin_Calendar.Year, dbo.Time_Fin_Calendar.Cal_Qtr, SUM(Trans.Gross_Debit_Standard) 
+                      AS Qtrly_Gross_Debit_Standard
+FROM         dbo.Transactions_Recent_Inter3 AS Trans INNER JOIN
+                      dbo.Time_Fin_Calendar ON Trans.Year = dbo.Time_Fin_Calendar.Year AND Trans.Week = dbo.Time_Fin_Calendar.Week INNER JOIN
+                      dbo.Accounts ON Trans.Account_Ref = dbo.Accounts.Account_Ref
+WHERE     (dbo.Accounts.REN_Code IN ('RENQUARTER0A', 'RENQUARTER0B'))
+GROUP BY Trans.Account_Ref, dbo.Time_Fin_Calendar.Year, dbo.Time_Fin_Calendar.Cal_Qtr
+GO
+
+
