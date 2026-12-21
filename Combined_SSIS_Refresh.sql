@@ -1,4 +1,62 @@
+/*
+Combined SSIS transaction refresh - revision 7
+MH_Staging -> MH_Datawarehouse
+Based on the supplied 11-step SQL extract, screenshot, and latest supplemental attachment and housing-benefit queries supplied in chat.
 
+No views, stored procedures or user-defined functions are created.
+All 46 distinct supplied view bodies are incorporated into direct SELECT, INSERT or CTEs.
+The legacy staging table names and final destination are retained.
+The supplied date-only function is inlined.
+
+IMPORTANT BEFORE RUNNING:
+  1. Run once with @ConfirmRefresh = 0 (read-only dependency preflight).
+     Review in development. Set @ConfirmRefresh = 1 only when ready.
+  2. This script performs destructive refreshes (DROP/SELECT INTO),
+     truncates Current_Year and Inter3, replaces current-year rows in Inter6_New,
+     and replaces the warehouse output. DROP/SELECT INTO does not retain
+     existing constraints, grants or indexes other than those explicitly recreated.
+  3. MH_Datawarehouse.dbo.Time_Fin_Calendar and the static physical table
+     MH_Datawarehouse.dbo.Time_Fin_Calendar_Pre_2003_Imported are read directly.
+     Neither is created, refreshed or modified. The pre-2003 records are
+     still combined with the main calendar only where the original query
+     requires them, using the original UNION.
+     Time_Fin_Calendar_Latest_Week_All_Years and Time_Fin_Cal_YTD_Calc
+     are calculated as CTEs from the main calendar, using the newly supplied
+     definitions. Neither separate object is needed.
+     Other source/staging objects remain in MH_Staging.dbo.
+  4. All 46 supplied view definitions, including housing-benefit history and
+     claimant calculations, are fully inlined. No supplied intermediate view
+     is directly referenced. Existing scalar functions Test_Date and Weekly_Eqv
+     are called in MH_Datawarehouse.dbo, per your confirmation.
+     HB_HISTORY_2007_Plus is calculated from the source dbo.HB_HISTORY and
+     dbo.Accounts, using the original next-award/end-date and 2007 cutoff rules.
+     Award_Next_Date - 1 is expressed as DATEADD(day, -1, Award_Next_Date)
+     for compatibility with date as well as datetime data types.
+     Source/staging tables, the existing financial calendar objects, and
+     history/destination tables must exist with the expected schemas and data.
+     This version assumes these direct source relations are base tables or
+     intentionally retained warehouse objects. It does not need the 46 views
+     supplied in this conversation. Preflight checks existence, not contents.
+     No new views or user-defined functions are created.
+  5. The original non-void INSERT column mapping is preserved. It omits
+     Rec_Acc_Holder and SUPPORTPCH_Std despite those fields appearing in the
+     source query. Check whether the omission is intentional.
+     The void load now has an explicit column list using all source output
+     names (including Void_Loss_Std and Void_Loss_Adj); confirm it matches
+     the original SSIS data-flow destination mapping.
+     Inter6 uses explicit names from its newly supplied query rather than
+     relying on column ordinal. Review target columns and data types.
+  6. The LYE and current-year YTD staging tables are rebuilt before Inter4
+     because their SQL was supplied but explicit refresh calls were not.
+     All supplied business rules, cutoffs and arithmetic are retained.
+     Current_Year must return exactly one row because Inter6 uses a scalar
+     subquery.
+  7. A single transaction provides rollback on failure. This can require
+     substantial log space and hold locks for a long time.
+     Run exclusively, without concurrent ETL or an enclosing transaction.
+     SQL Server 2016+ assumed. Not executed against a live SQL Server.
+     Compare results with original SSIS output before using in production.
+*/
 USE [MH_Staging];
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -31,9 +89,7 @@ VALUES
     (N'dbo.SUMMARY_RENTS'),
     (N'dbo.HB_HISTORY'),
     (N'MH_Datawarehouse.dbo.Time_Fin_Calendar'),
-    (N'MH_Datawarehouse.dbo.Time_Fin_Calendar_Pre_2003_Imported'),
-    (N'MH_Datawarehouse.dbo.Time_Fin_Calendar_Latest_Week_All_Years'),
-    (N'MH_Datawarehouse.dbo.Time_Fin_Cal_YTD_Calc');
+    (N'MH_Datawarehouse.dbo.Time_Fin_Calendar_Pre_2003_Imported');
 
 IF EXISTS (SELECT 1 FROM @Required WHERE OBJECT_ID(ObjectName) IS NULL)
 BEGIN
@@ -724,12 +780,17 @@ IF OBJECT_ID(N''dbo.Transactions_Recent_Inter_Bal_LYE'', N''U'') IS NOT NULL
     DROP TABLE dbo.[Transactions_Recent_Inter_Bal_LYE];
 ';
     EXEC sys.sp_executesql N'
+;WITH Time_Fin_Calendar_Latest_Week_All_Years AS (
+    SELECT Year, Week, Year - 1 AS Last_Year, Weekly_Start_Date, Weekly_End_Date, Monthly_Start_Date, Monthly_End_Date
+    FROM MH_Datawarehouse.dbo.[Time_Fin_Calendar] AS Cal
+    WHERE (Year_Last_Week = ''Y'')
+)
 SELECT     Trans.Account_Ref, SUM(Trans.Debit) AS Debit_LYE, SUM(Trans.Received) AS Received_LYE, SUM(Trans.Write_Off) AS Write_Off_LYE, 
                       SUM(Trans.Debit) - SUM(Trans.Received) - SUM(Trans.Write_Off) AS Balance_LYE, 
                       Time_Fin_Calendar_Latest_Week_All_Years.Year AS Last_Year
 INTO dbo.[Transactions_Recent_Inter_Bal_LYE]
 FROM         dbo.Transactions_Inter2 AS Trans INNER JOIN
-                      MH_Datawarehouse.dbo.[Time_Fin_Calendar_Latest_Week_All_Years] AS Time_Fin_Calendar_Latest_Week_All_Years ON Trans.Year <= Time_Fin_Calendar_Latest_Week_All_Years.Last_Year
+                      Time_Fin_Calendar_Latest_Week_All_Years ON Trans.Year <= Time_Fin_Calendar_Latest_Week_All_Years.Last_Year
 WHERE     (Trans.Account_Ref <> ''0'') AND (Trans.Account_Ref <> ''1'')
 GROUP BY Trans.Account_Ref, Time_Fin_Calendar_Latest_Week_All_Years.Year;
 ';
@@ -742,6 +803,12 @@ IF OBJECT_ID(N''dbo.Transactions_Recent_Inter_YTD_Current_Year'', N''U'') IS NOT
     DROP TABLE dbo.[Transactions_Recent_Inter_YTD_Current_Year];
 ';
     EXEC sys.sp_executesql N'
+;WITH Time_Fin_Cal_YTD_Calc AS (
+    SELECT Cal.Year, Cal.Week, Cal_ToInc.Week AS Week_Include, Cal.YTD_Inc
+    FROM MH_Datawarehouse.dbo.[Time_Fin_Calendar] AS Cal_ToInc INNER JOIN
+         MH_Datawarehouse.dbo.[Time_Fin_Calendar] AS Cal ON Cal_ToInc.Year = Cal.Year AND Cal_ToInc.Week <= Cal.Week
+    WHERE (Cal.YTD_Inc = ''Y'') AND (Cal_ToInc.Year >= 2007)
+)
 SELECT     Trans.Account_Ref, Trans.Year, Time_Fin_Cal_YTD_Calc.Week, SUM(Trans.Amount) AS Amount_YTD, SUM(Trans.Debit) 
                       AS Debit_YTD, SUM(Trans.Received) AS Received_YTD, SUM(Trans.Write_Off) AS Write_Off_YTD, SUM(Trans.Void_Loss) AS Void_Loss_YTD, 
                       SUM(Trans.RENTCHARGE) AS RENTCHARGE_YTD, SUM(Trans.SERVICECHG) AS SERVICECHG_YTD, SUM(Trans.SUPPORTPCH) 
@@ -752,7 +819,7 @@ SELECT     Trans.Account_Ref, Trans.Year, Time_Fin_Cal_YTD_Calc.Week, SUM(Trans.
                       SUM(Trans.Void_Loss_Unavailable) AS Void_Loss_Unavailable_YTD
 INTO dbo.[Transactions_Recent_Inter_YTD_Current_Year]
 FROM         dbo.Transactions_Recent_Inter3 AS Trans INNER JOIN
-                      MH_Datawarehouse.dbo.[Time_Fin_Cal_YTD_Calc] AS Time_Fin_Cal_YTD_Calc ON Trans.Year = Time_Fin_Cal_YTD_Calc.Year AND 
+                      Time_Fin_Cal_YTD_Calc ON Trans.Year = Time_Fin_Cal_YTD_Calc.Year AND 
                       Trans.Week = Time_Fin_Cal_YTD_Calc.Week_Include INNER JOIN
                       dbo.Current_Year ON Trans.Year = dbo.Current_Year.year
 GROUP BY Trans.Account_Ref, Trans.Year, Time_Fin_Cal_YTD_Calc.Week;
