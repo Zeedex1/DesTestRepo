@@ -120,3 +120,169 @@ FROM         dbo.Transactions_Recent_Inter5_Current_Year AS Inter5 INNER JOIN
 WHERE  -- Inter5.Year = YEAR(GETDATE()) - 1
 (Inter5.Year =  (SELECT     year                           FROM          dbo.Current_Year))
 GO
+
+
+
+
+CREATE VIEW [dbo].[Transactions_Inter_Debit2]
+AS
+SELECT     TOP (100) PERCENT Account_Ref, Year, Week, SUM(Debit) AS Debit, SUM(Debit_Std) AS Debit_Std, SUM(Debit_Adj) AS Debit_Adj, 
+                      SUM(CASE WHEN Element_Grp = 'RENTCHARGE' THEN Debit ELSE 0 END) AS RENTCHARGE, 
+                      SUM(CASE WHEN Element_Grp = 'SERVICECHG' THEN Debit ELSE 0 END) AS SERVICECHG, SUM(SERVICECHG_Eligible) AS SERVICECHG_Eligible, 
+                      SUM(CASE WHEN Element_Grp = 'SUPPORTPCH' THEN Debit ELSE 0 END) AS SUPPORTPCH, 
+                      SUM(CASE WHEN Element_Grp = 'OTHERCHARG' THEN Debit ELSE 0 END) AS OTHERCHARG, 
+                      SUM(CASE WHEN Element_Grp = 'CONTRACHG' THEN Debit ELSE 0 END) AS CONTRACHG, 
+                      SUM(CASE WHEN ELE_CODE = 'AFFORDABLE' THEN Debit ELSE 0 END) AS AFFORDCHG, 
+                      SUM(CASE WHEN Element_Grp = 'RENTCHARGE' THEN Debit_Std ELSE 0 END) AS RENTCHARGE_Std, 
+                      SUM(CASE WHEN Element_Grp = 'SERVICECHG' THEN Debit_Std ELSE 0 END) AS SERVICECHG_Std, 
+                      SUM(CASE WHEN Element_Grp = 'SUPPORTPCH' THEN Debit_Std ELSE 0 END) AS SUPPORTPCH_Std, 
+                      SUM(CASE WHEN Element_Grp = 'OTHERCHARG' THEN Debit_Std ELSE 0 END) AS OTHERCHARG_Std, 
+                      SUM(CASE WHEN Element_Grp = 'CONTRACHG' THEN Debit_Std ELSE 0 END) AS CONTRACHG_Std, 
+                      SUM(CASE WHEN ELE_CODE = 'AFFORDABLE' THEN Debit_Std ELSE 0 END) AS AFFORDCHG_Std, 
+                      SUM(CASE WHEN Element_Grp = 'RENTCHARGE' THEN Debit_Adj ELSE 0 END) AS RENTCHARGE_Adj, 
+                      SUM(CASE WHEN Element_Grp = 'SERVICECHG' THEN Debit_Adj ELSE 0 END) AS SERVICECHG_Adj, 
+                      SUM(CASE WHEN Element_Grp = 'SUPPORTPCH' THEN Debit_Adj ELSE 0 END) AS SUPPORTPCH_Adj, 
+                      SUM(CASE WHEN Element_Grp = 'OTHERCHARG' THEN Debit_Adj ELSE 0 END) AS OTHERCHARG_Adj, 
+                      SUM(CASE WHEN Element_Grp = 'CONTRACHG' THEN Debit_Adj ELSE 0 END) AS CONTRACHG_Adj, 
+                      SUM(CASE WHEN ELE_CODE = 'AFFORDABLE' THEN Debit_Adj ELSE 0 END) AS AFFORDCHG_Adj
+FROM         dbo.Transactions_Inter_Debit1
+GROUP BY Year, Week, Account_Ref
+
+GO
+
+
+
+
+
+CREATE VIEW [dbo].[Transactions_Inter_Void]
+AS
+SELECT     dbo.Void_Trans_Account.Account_Ref, Admin_Periods.APE_AYE_YEAR AS Year, Admin_Periods.APE_PERIOD_NO AS Week, 
+                      SUM(dbo.Void_Trans_Account.Void_Loss) AS Void_Loss, SUM(CASE WHEN Void_Available = 'Y' THEN Void_Loss ELSE 0 END) 
+                      AS Void_Loss_Available, SUM(CASE WHEN Void_Available = 'N' OR
+                      Void_Available IS NULL THEN Void_Loss ELSE 0 END) AS Void_Loss_Unavailable, SUM(CASE WHEN VTR_TRT_CODE IN ('VDS', 'VDL') 
+                      THEN Void_Loss ELSE 0 END) AS Void_Loss_Std, SUM(CASE WHEN VTR_TRT_CODE IN ('VDA') THEN Void_Loss ELSE 0 END) AS Void_Loss_Adj, 
+                      SUM(dbo.Void_Debit2.Void_RENTCHARGE) AS Void_RENTCHARGE, SUM(dbo.Void_Debit2.Void_SERVICECHG) AS Void_SERVICECHG, 
+                      SUM(dbo.Void_Debit2.Void_SERVICECHG_Eligible) AS Void_SERVICECHG_Eligible, SUM(dbo.Void_Debit2.Void_SUPPORTPCH) AS Void_SUPPORTPCH, 
+                      SUM(dbo.Void_Debit2.Void_CONTRACHG) AS Void_CONTRACHG, SUM(dbo.Void_Debit2.Void_OTHERCHARG) AS Void_OTHERCHARG, 
+                      SUM(dbo.Void_Debit2.Void_AFFORDCHG) AS Void_AFFORDCHG, SUM(dbo.Void_Debit2.Void_Ungrouped) AS Void_Ungrouped, 
+                      SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_RENTCHARGE ELSE 0 END) AS Available_RENTCHARGE_Std,
+                       SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_SERVICECHG ELSE 0 END) AS Available_SERVICECHG_Std, 
+                      SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_SUPPORTPCH ELSE 0 END) AS Available_SUPPORTPCH_Std,
+                       SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_OTHERCHARG ELSE 0 END) 
+                      AS Available_OTHERCHARG_Std, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_CONTRACHG ELSE 0 END) 
+                      AS Available_CONTRACHG_Std, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_AFFORDCHG ELSE 0 END) 
+                      AS Available_AFFORDCHG_Std, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_Ungrouped ELSE 0 END) 
+                      AS Available_Ungrouped_Std, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_RENTCHARGE ELSE 0 END) 
+                      AS Available_RENTCHARGE_Adj, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_SERVICECHG ELSE 0 END) 
+                      AS Available_SERVICECHG_Adj, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_SUPPORTPCH ELSE 0 END) 
+                      AS Available_SUPPORTPCH_Adj, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_OTHERCHARG ELSE 0 END) 
+                      AS Available_OTHERCHARG_Adj, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_CONTRACHG ELSE 0 END) 
+                      AS Available_CONTRACHG_Adj, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_AFFORDCHG ELSE 0 END) 
+                      AS Available_AFFORDCHG_Adj, SUM(CASE WHEN Void_Available = 'Y' AND VTR_TRT_CODE IN ('VDA') THEN Void_Ungrouped ELSE 0 END) 
+                      AS Available_Ungrouped_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_RENTCHARGE ELSE 0 END) 
+                      AS Unavailable_RENTCHARGE_Std, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDS', 'VDL') 
+                      THEN Void_SERVICECHG ELSE 0 END) AS Unavailable_SERVICECHG_Std, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDS', 
+                      'VDL') THEN Void_SUPPORTPCH ELSE 0 END) AS Unavailable_SUPPORTPCH_Std, SUM(CASE WHEN Void_Available = 'N' AND 
+                      VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_OTHERCHARG ELSE 0 END) AS Unavailable_OTHERCHARG_Std, 
+                      SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_CONTRACHG ELSE 0 END) AS Unavailable_CONTRACHG_Std,
+                       SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_AFFORDCHG ELSE 0 END) 
+                      AS Unavailable_AFFORDCHG_Std, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDS', 'VDL') THEN Void_Ungrouped ELSE 0 END) 
+                      AS Unavailable_Ungrouped_Std, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_RENTCHARGE ELSE 0 END) 
+                      AS Unavailable_RENTCHARGE_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_SERVICECHG ELSE 0 END) 
+                      AS Unavailable_SERVICECHG_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_SUPPORTPCH ELSE 0 END) 
+                      AS Unavailable_SUPPORTPCH_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_OTHERCHARG ELSE 0 END) 
+                      AS Unavailable_OTHERCHARG_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_CONTRACHG ELSE 0 END) 
+                      AS Unavailable_CONTRACHG_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_AFFORDCHG ELSE 0 END) 
+                      AS Unavailable_AFFORDCHG_Adj, SUM(CASE WHEN Void_Available = 'N' AND VTR_TRT_CODE IN ('VDA') THEN Void_Ungrouped ELSE 0 END) 
+                      AS Unavailable_Ungrouped_Adj
+FROM         dbo.Void_Trans_Account INNER JOIN
+                      dbo.Void_Trans_Summary_Date ON dbo.Void_Trans_Account.VTR_REFNO = dbo.Void_Trans_Summary_Date.VDE_VTR_REFNO INNER JOIN
+                      dbo.Admin_Periods_Bal AS Admin_Periods ON dbo.Void_Trans_Account.Ren_Code = Admin_Periods.APE_AYE_AUN_CODE LEFT OUTER JOIN
+                      dbo.Void_Debit2 ON dbo.Void_Trans_Account.VTR_REFNO = dbo.Void_Debit2.VTR_REFNO LEFT OUTER JOIN
+                      dbo.Accounts ON dbo.Void_Trans_Account.Account_Ref = dbo.Accounts.Account_Ref
+WHERE     (Admin_Periods.APE_AYE_YEAR >= 2007) AND (dbo.Void_Trans_Summary_Date.Summary_Trans_Date BETWEEN 
+                      Admin_Periods.APE_START_DATE AND Admin_Periods.APE_END_DATE)
+GROUP BY dbo.Void_Trans_Account.Account_Ref, Admin_Periods.APE_AYE_YEAR, Admin_Periods.APE_PERIOD_NO
+
+GO
+
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Net_vw]
+AS
+SELECT     dbo.Accounts.Account_Ref, dbo.Accounts.REN_Code, Gross.Year, Gross.Week, Gross.Gross_Rent, Gross.Gross_Rent_Wkly_Eqv, 
+                      ISNULL(HB.HB_Rebate, 0) AS HB_Rebate, CASE WHEN dbo.Accounts.REN_Code IN ('REN_WEEKLY', 'REN_DAILY') 
+                      THEN Gross.Gross_Rent_Wkly_Eqv - ISNULL(HB.HB_Rebate, 0) WHEN dbo.Accounts.REN_Code IN ('REN_MONTHLY', 'RENQUARTER0A', 
+                      'RENQUARTER0B') AND ISNULL(HB.HB_Rebate, 0) = 0 THEN Gross.Gross_Rent WHEN dbo.Accounts.REN_Code IN ('REN_MONTHLY', 
+                      'RENQUARTER0A', 'RENQUARTER0B') THEN ((Gross.Gross_Rent_Wkly_Eqv - HB.HB_Rebate) * 52 / 12) END AS Net_Rent, 
+                      Gross.Gross_Rent_Wkly_Eqv - ISNULL(HB.HB_Rebate, 0) AS Net_Rent_Wkly_Eqv
+FROM         dbo.Accounts INNER JOIN
+                      dbo.Transactions_Recent_Inter_Gross AS Gross ON dbo.Accounts.Account_Ref = Gross.Account_Ref LEFT OUTER JOIN
+                      dbo.Transactions_Recent_Inter_HB AS HB ON dbo.Accounts.Account_Ref = HB.Account_Ref AND Gross.Year = HB.Year AND Gross.Week = HB.Week
+GO
+
+
+
+
+
+CREATE VIEW [dbo].[Void_Trans_Account_Week_Match_Inter]
+AS
+SELECT     Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, T1.Account_Ref
+FROM         dbo.Void_Trans_Account_Non_Match_Inter AS Void_Trans INNER JOIN
+                          (SELECT     TOP 100 PERCENT dbo.Accounts.Sys_PRO_REFNO, dbo.Time_Fin_Calendar.YearWeek AS Start_YearWeek, 
+                                                   MAX(dbo.Accounts.Account_Ref) AS Account_Ref
+                            FROM          dbo.Accounts CROSS JOIN
+                                                   dbo.Time_Fin_Calendar
+                            WHERE      (dbo.Accounts.REN_Code IN ('REN_WEEKLY', 'REN_DAILY')) AND (dbo.Accounts.Account_Type_Code = 'VOID') AND 
+                                                   (dbo.Accounts.Account_Start_Date BETWEEN dbo.Time_Fin_Calendar.Weekly_Start_Date AND 
+                                                   dbo.Time_Fin_Calendar.Weekly_End_Date)
+                            GROUP BY dbo.Accounts.Sys_PRO_REFNO, dbo.Time_Fin_Calendar.YearWeek) AS T1 ON 
+                      Void_Trans.VTR_PRO_REFNO = T1.Sys_PRO_REFNO AND Void_Trans.Start_YearWeek = T1.Start_YearWeek
+GROUP BY Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, T1.Account_Ref
+GO
+
+
+CREATE VIEW [dbo].[Void_Trans_Account_Month_Match_Inter]
+AS
+SELECT     Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, T1.Account_Ref
+FROM         dbo.Void_Trans_Account_Non_Match_Inter AS Void_Trans INNER JOIN
+                          (SELECT     Sys_PRO_REFNO, YEAR(Account_Start_Date) * 100 + MONTH(Account_Start_Date) AS Start_YearMonth, MAX(Account_Ref) 
+                                                   AS Account_Ref
+                            FROM          dbo.Accounts
+                            WHERE      (REN_Code IN ('REN_MONTHLY', 'RENQUARTER0A', 'RENQUARTER0B')) AND (Account_Type_Code = 'VOID')
+                            GROUP BY Sys_PRO_REFNO, YEAR(Account_Start_Date) * 100 + MONTH(Account_Start_Date)) AS T1 ON 
+                      Void_Trans.VTR_PRO_REFNO = T1.Sys_PRO_REFNO AND YEAR(Void_Trans.VTR_EFFECTIVE_DATE) 
+                      * 100 + MONTH(Void_Trans.VTR_EFFECTIVE_DATE) = T1.Start_YearMonth
+GROUP BY Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, T1.Account_Ref
+GO
+
+
+CREATE VIEW [dbo].[Void_Trans_Account_Before_Match_Inter]
+AS
+SELECT     T1.VTR_PRO_REFNO, T1.VTR_EFFECTIVE_DATE, MAX(dbo.Accounts.Account_Ref) AS Account_Ref
+FROM         (SELECT     Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, MAX(Acc1.Account_Start_Date) AS Nearest_Last_Date
+                       FROM          dbo.Void_Trans_Account_Non_Match_Inter AS Void_Trans INNER JOIN
+                                              dbo.Accounts AS Acc1 ON Void_Trans.VTR_PRO_REFNO = Acc1.Sys_PRO_REFNO AND 
+                                              Void_Trans.VTR_EFFECTIVE_DATE > Acc1.Account_Start_Date
+                       WHERE      (Acc1.Account_Type_Code = 'Void')
+                       GROUP BY Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE) AS T1 INNER JOIN
+                      dbo.Accounts ON T1.VTR_PRO_REFNO = dbo.Accounts.Sys_PRO_REFNO AND T1.Nearest_Last_Date = dbo.Accounts.Account_Start_Date
+WHERE     (dbo.Accounts.Account_Type_Code = 'Void')
+GROUP BY T1.VTR_PRO_REFNO, T1.VTR_EFFECTIVE_DATE
+GO
+
+
+
+CREATE VIEW [dbo].[Void_Trans_Account_After_Match_Inter]
+AS
+SELECT     T1.VTR_PRO_REFNO, T1.VTR_EFFECTIVE_DATE, MAX(dbo.Accounts.Account_Ref) AS Account_Ref
+FROM         (SELECT     Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE, MIN(Acc1.Account_Start_Date) AS Nearest_Next_Date
+                       FROM          dbo.Void_Trans_Account_Non_Match_Inter AS Void_Trans INNER JOIN
+                                              dbo.Accounts AS Acc1 ON Void_Trans.VTR_PRO_REFNO = Acc1.Sys_PRO_REFNO AND 
+                                              Void_Trans.VTR_EFFECTIVE_DATE < Acc1.Account_Start_Date
+                       WHERE      (Acc1.Account_Type_Code = 'Void')
+                       GROUP BY Void_Trans.VTR_PRO_REFNO, Void_Trans.VTR_EFFECTIVE_DATE) AS T1 INNER JOIN
+                      dbo.Accounts ON T1.VTR_PRO_REFNO = dbo.Accounts.Sys_PRO_REFNO AND T1.Nearest_Next_Date = dbo.Accounts.Account_Start_Date
+WHERE     (dbo.Accounts.Account_Type_Code = 'Void')
+GROUP BY T1.VTR_PRO_REFNO, T1.VTR_EFFECTIVE_DATE
+GO
