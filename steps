@@ -1,0 +1,12 @@
+Step	Processing task
+1	Refresh current financial year
+2	Calculate transaction reporting dates
+3	Classify transactions
+4	Extract transactions from 2007 onwards
+5	Process debit and void transactions
+6	Combine void and non-void transactions
+7	Calculate YTD and previous-year balances
+8	Calculate notional balances
+9	Calculate annual debit, gross rent and net rent
+10	Create detailed staging table
+11	Load the data warehouse
