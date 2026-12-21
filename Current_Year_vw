@@ -1,0 +1,6 @@
+CREATE VIEW [dbo].[Current_Year_vw]
+AS
+SELECT     Year
+FROM         dbo.Time_Fin_Calendar
+WHERE     (Latest_Week = 'Y')
+GO
