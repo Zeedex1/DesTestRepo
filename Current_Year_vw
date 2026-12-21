@@ -388,3 +388,31 @@ WHERE     (CASE WHEN Award_Next_Date - 1 < HHI_AWARD_TO_DATE THEN Award_Next_Dat
                       dbo.Accounts.Account_End_Date >= CONVERT(DATETIME, '2007-04-01 00:00:00', 102)) AND (HB_His.HHI_SOURCE IN ('P', 'S'))
 ORDER BY HB_His.HHI_RAC_ACCNO, HB_His.HHI_AWARD_FROM_DATE
 GO
+
+
+
+
+
+MH_Datawarehouse.dbo.Time_Fin_Calendar_Pre_2003_Imported
+MH_Datawarehouse.dbo.Time_Fin_Calendar_Latest_Week_All_Years
+MH_Datawarehouse.dbo.Time_Fin_Cal_YTD_Calc
+
+
+
+CREATE VIEW [dbo].[Time_Fin_Calendar_Latest_Week_All_Years]
+AS
+SELECT     Year, Week, Year - 1 AS Last_Year, Weekly_Start_Date, Weekly_End_Date, Monthly_Start_Date, Monthly_End_Date
+FROM         dbo.Time_Fin_Calendar AS Cal
+WHERE     ( Year_Last_Week = 'Y')
+
+GO
+
+
+CREATE VIEW [dbo].[Time_Fin_Cal_YTD_Calc_vw]
+AS
+SELECT     TOP 100 PERCENT Cal.Year, Cal.Week, Cal_ToInc.Week AS Week_Include, Cal.YTD_Inc
+FROM         dbo.Time_Fin_Calendar AS Cal_ToInc INNER JOIN
+                      dbo.Time_Fin_Calendar AS Cal ON Cal_ToInc.Year = Cal.Year AND Cal_ToInc.Week <= Cal.Week
+WHERE     (Cal.YTD_Inc = 'Y') AND (Cal_ToInc.Year >= 2007)
+ORDER BY Cal.Year, Cal.Week, Cal_ToInc.Week
+GO
