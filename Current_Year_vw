@@ -4,3 +4,119 @@ SELECT     Year
 FROM         dbo.Time_Fin_Calendar
 WHERE     (Latest_Week = 'Y')
 GO
+
+
+
+
+CREATE VIEW [dbo].[Void_Transactions_2007_Plus]
+AS
+SELECT     VTR_REFNO, VTR_PRO_REFNO, VTR_TRT_CODE, VTR_DR, VTR_EFFECTIVE_DATE, VTR_VOID_TRANSACTION_DATE, VTR_NOT_SUMMARIZED_IND, 
+                      VTR_BRU_RUN_NO, VTR_VAT_DR, VTR_SAC_REFNO, VTR_TEXT--, Row_Inserted_Date
+FROM         dbo.VOID_TRANSACTIONS
+WHERE     (VTR_VOID_TRANSACTION_DATE >= CONVERT(DATETIME, '2007-04-01 00:00:00', 102))
+GO
+
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter1]
+AS
+SELECT     Trans.Account_Ref, Trans.Year, Trans.Week, Trans.Amount, Trans.Debit, Trans.Received, Trans.Write_Off, 
+                      ISNULL(Debits.RENTCHARGE, 0) AS RENTCHARGE, ISNULL(Debits.SERVICECHG, 0) AS SERVICECHG, ISNULL(Debits.SERVICECHG_Eligible, 0) 
+                      AS SERVICECHG_Eligible, ISNULL(Debits.SUPPORTPCH, 0) AS SUPPORTPCH, ISNULL(Debits.OTHERCHARG, 0) AS OTHERCHARG, 
+                      ISNULL(Debits.CONTRACHG, 0) AS CONTRACHG, ISNULL(Debits.AFFORDCHG, 0) AS AFFORDCHG, ISNULL(Trans.Debit, 0) - ISNULL(Debits.Debit, 0) 
+                      AS Debit_Ungrouped, Trans.Rec_Former_Acc, Trans.Rec_Current_Acc, Trans.Rec_HB, Trans.Rec_SP, Trans.Rec_Acc_Holder, Trans.Debit_Standard, 
+                      Trans.Debit_Adjustment, ISNULL(Debits.RENTCHARGE_Std, 0) AS RENTCHARGE_Std, ISNULL(Debits.SERVICECHG_Std, 0) AS SERVICECHG_Std, 
+                      ISNULL(Debits.SUPPORTPCH_Std, 0) AS SUPPORTPCH_Std, ISNULL(Debits.OTHERCHARG_Std, 0) AS OTHERCHARG_Std, 
+                      ISNULL(Debits.CONTRACHG_Std, 0) AS CONTRACHG_Std, ISNULL(Debits.AFFORDCHG_Std, 0) AS AFFORDCHG_Std, ISNULL(Trans.Debit_Standard, 0) 
+                      - ISNULL(Debits.Debit_Std, 0) AS Debit_Ungrouped_Std, ISNULL(Debits.RENTCHARGE_Adj, 0) AS RENTCHARGE_Adj, ISNULL(Debits.SERVICECHG_Adj, 
+                      0) AS SERVICECHG_Adj, ISNULL(Debits.SUPPORTPCH_Adj, 0) AS SUPPORTPCH_Adj, ISNULL(Debits.OTHERCHARG_Adj, 0) AS OTHERCHARG_Adj, 
+                      ISNULL(Debits.CONTRACHG_Adj, 0) AS CONTRACHG_Adj, ISNULL(Debits.AFFORDCHG_Adj, 0) AS AFFORDCHG_Adj, ISNULL(Trans.Debit_Adjustment, 0) 
+                      - ISNULL(Debits.Debit_Adj, 0) AS Debit_Ungrouped_Adj
+FROM         dbo.Transactions_Inter2 AS Trans LEFT OUTER JOIN
+                      dbo.Transactions_Inter_Debit2 AS Debits ON Trans.Account_Ref = Debits.Account_Ref AND Trans.Year = Debits.Year AND 
+                      Trans.Week = Debits.Week
+WHERE     (Trans.Year >= 2007)
+GO
+
+
+
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter2]
+AS
+SELECT     TOP (100) PERCENT Account_Ref, Year, Week, - ISNULL(Void_Loss, 0) AS Amount, ISNULL(Void_Loss, 0) AS Void_Loss, ISNULL(Void_Loss_Available, 
+                      0) AS Void_Loss_Available, ISNULL(Void_Loss_Unavailable, 0) AS Void_Loss_Unavailable, ISNULL(Void_Loss_Std, 0) AS Void_Loss_Std, 
+                      ISNULL(Void_Loss_Adj, 0) AS Void_Loss_Adj, ISNULL(Void_RENTCHARGE, 0) AS Void_RENTCHARGE, ISNULL(Void_SERVICECHG, 0) 
+                      AS Void_SERVICECHG, ISNULL(Void_SERVICECHG_Eligible, 0) AS Void_SERVICECHG_Eligible, ISNULL(Void_SUPPORTPCH, 0) AS Void_SUPPORTPCH, 
+                      ISNULL(Void_OTHERCHARG, 0) AS Void_OTHERCHARG, ISNULL(Void_CONTRACHG, 0) AS Void_CONTRACHG, ISNULL(Void_AFFORDCHG, 0) 
+                      AS Void_AFFORDCHG, ISNULL(Void_Ungrouped, 0) AS Void_Ungrouped, ISNULL(Available_RENTCHARGE_Std, 0) AS Available_RENTCHARGE_Std, 
+                      ISNULL(Available_SERVICECHG_Std, 0) AS Available_SERVICECHG_Std, ISNULL(Available_SUPPORTPCH_Std, 0) AS Available_SUPPORTPCH_Std, 
+                      ISNULL(Available_OTHERCHARG_Std, 0) AS Available_OTHERCHARG_Std, ISNULL(Available_CONTRACHG_Std, 0) AS Available_CONTRACHG_Std, 
+                      ISNULL(Available_AFFORDCHG_Std, 0) AS Available_AFFORDCHG_Std, ISNULL(Available_Ungrouped_Std, 0) AS Available_Ungrouped_Std, 
+                      ISNULL(Available_RENTCHARGE_Adj, 0) AS Available_RENTCHARGE_Adj, ISNULL(Available_SERVICECHG_Adj, 0) AS Available_SERVICECHG_Adj, 
+                      ISNULL(Available_SUPPORTPCH_Adj, 0) AS Available_SUPPORTPCH_Adj, ISNULL(Available_OTHERCHARG_Adj, 0) AS Available_OTHERCHARG_Adj, 
+                      ISNULL(Available_CONTRACHG_Adj, 0) AS Available_CONTRACHG_Adj, ISNULL(Available_AFFORDCHG_Adj, 0) AS Available_AFFORDCHG_Adj, 
+                      ISNULL(Available_Ungrouped_Adj, 0) AS Available_Ungrouped_Adj, ISNULL(Unavailable_RENTCHARGE_Std, 0) AS Unavailable_RENTCHARGE_Std, 
+                      ISNULL(Unavailable_SERVICECHG_Std, 0) AS Unavailable_SERVICECHG_Std, ISNULL(Unavailable_SUPPORTPCH_Std, 0) 
+                      AS Unavailable_SUPPORTPCH_Std, ISNULL(Unavailable_OTHERCHARG_Std, 0) AS Unavailable_OTHERCHARG_Std, 
+                      ISNULL(Unavailable_CONTRACHG_Std, 0) AS Unavailable_CONTRACHG_Std, ISNULL(Unavailable_AFFORDCHG_Std, 0) 
+                      AS Unavailable_AFFORDCHG_Std, ISNULL(Unavailable_Ungrouped_Std, 0) AS Unavailable_Ungrouped_Std, ISNULL(Unavailable_RENTCHARGE_Adj, 
+                      0) AS Unavailable_RENTCHARGE_Adj, ISNULL(Unavailable_SERVICECHG_Adj, 0) AS Unavailable_SERVICECHG_Adj, 
+                      ISNULL(Unavailable_SUPPORTPCH_Adj, 0) AS Unavailable_SUPPORTPCH_Adj, ISNULL(Unavailable_OTHERCHARG_Adj, 0) 
+                      AS Unavailable_OTHERCHARG_Adj, ISNULL(Unavailable_CONTRACHG_Adj, 0) AS Unavailable_CONTRACHG_Adj, 
+                      ISNULL(Unavailable_AFFORDCHG_Adj, 0) AS Unavailable_AFFORDCHG_Adj, ISNULL(Unavailable_Ungrouped_Adj, 0) 
+                      AS Unavailable_Ungrouped_Adj
+FROM         dbo.Transactions_Inter_Void AS Voids
+WHERE     (Year >= 2007)
+ORDER BY Account_Ref, Year, Week
+
+GO
+
+
+
+
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter6_Current_Year_vw]
+AS
+SELECT     TOP (100) PERCENT Inter5.Account_Ref, Inter5.Year, Inter5.Week, Inter5.Notional_Balance, Inter5.Balance, Inter5.Amount, Inter5.Debit, 
+                      Inter5.Received, Inter5.Write_Off, Inter5.Void_Loss, Inter5.Gross_Debit, Inter5.RENTCHARGE, Inter5.SERVICECHG, Inter5.SERVICECHG_Eligible, 
+                      Inter5.SUPPORTPCH, Inter5.OTHERCHARG, Inter5.CONTRACHG, Inter5.AFFORDCHG, Inter5.Debit_Ungrouped, Inter5.Rec_Former_Acc, 
+                      Inter5.Rec_Current_Acc, Inter5.Rec_HB, Inter5.Rec_SP, Inter5.Rec_Acc_Holder, Inter5.Void_Loss_Available, Inter5.Void_Loss_Unavailable, 
+                      Inter5.Gross_Debit_Standard, Inter5.Debit_Adjustment, Inter5.Debit_Balance, Inter5.Credit_Balance, Inter5.RENTCHARGE_Std, 
+                      Inter5.SERVICECHG_Std, Inter5.SUPPORTPCH_Std, Inter5.OTHERCHARG_Std, Inter5.CONTRACHG_Std, Inter5.AFFORDCHG_Std, 
+                      Inter5.Debit_Ungrouped_Std, Inter5.RENTCHARGE_Adj, Inter5.SERVICECHG_Adj, Inter5.SUPPORTPCH_Adj, Inter5.OTHERCHARG_Adj, 
+                      Inter5.CONTRACHG_Adj, Inter5.AFFORDCHG_Adj, Inter5.Debit_Ungrouped_Adj, Inter5.Void_RENTCHARGE, Inter5.Void_SERVICECHG, 
+                      Inter5.Void_SERVICECHG_Eligible, Inter5.Void_SUPPORTPCH, Inter5.Void_OTHERCHARG, Inter5.Void_CONTRACHG, Inter5.Void_AFFORDCHG, 
+                      Inter5.Void_Ungrouped, Inter5.Available_RENTCHARGE_Std, Inter5.Available_SERVICECHG_Std, Inter5.Available_SUPPORTPCH_Std, 
+                      Inter5.Available_OTHERCHARG_Std, Inter5.Available_CONTRACHG_Std, Inter5.Available_AFFORDCHG_Std, Inter5.Available_Ungrouped_Std, 
+                      Inter5.Available_RENTCHARGE_Adj, Inter5.Available_SERVICECHG_Adj, Inter5.Available_SUPPORTPCH_Adj, Inter5.Available_OTHERCHARG_Adj, 
+                      Inter5.Available_CONTRACHG_Adj, Inter5.Available_AFFORDCHG_Adj, Inter5.Available_Ungrouped_Adj, Inter5.Unavailable_RENTCHARGE_Std, 
+                      Inter5.Unavailable_SERVICECHG_Std, Inter5.Unavailable_SUPPORTPCH_Std, Inter5.Unavailable_OTHERCHARG_Std, 
+                      Inter5.Unavailable_CONTRACHG_Std, Inter5.Unavailable_AFFORDCHG_Std, Inter5.Unavailable_Ungrouped_Std, 
+                      Inter5.Unavailable_RENTCHARGE_Adj, Inter5.Unavailable_SERVICECHG_Adj, Inter5.Unavailable_SUPPORTPCH_Adj, 
+                      Inter5.Unavailable_OTHERCHARG_Adj, Inter5.Unavailable_CONTRACHG_Adj, Inter5.Unavailable_AFFORDCHG_Adj, Inter5.Unavailable_Ungrouped_Adj, 
+                      ISNULL(Inter_Net.Gross_Rent, 0) AS Gross_Rent, ISNULL(Inter_Net.Gross_Rent_Wkly_Eqv, 0) AS Gross_Rent_Wkly_Eqv, 
+                      ISNULL(Inter_Net.HB_Rebate, 0) AS HB_Rebate, ISNULL(Inter_Net.Net_Rent, 0) AS Net_Rent, ISNULL(Inter_Net.Net_Rent_Wkly_Eqv, 0) 
+                      AS Net_Rent_Wkly_Eqv, Inter5.Amount_YTD, Inter5.Debit_YTD, Inter5.Received_YTD, Inter5.Write_Off_YTD, Inter5.Void_Loss_YTD, 
+                      Inter5.Gross_Debit_YTD, Inter5.RENTCHARGE_YTD, Inter5.SERVICECHG_YTD, Inter5.SUPPORTPCH_YTD, Inter5.OTHERCHARG_YTD, 
+                      Inter5.CONTRACHG_YTD, Inter5.AFFORDCHG_YTD, Inter5.Debit_Ungrouped_YTD, Inter5.Rec_Former_Acc_YTD, Inter5.Rec_Current_Acc_YTD, 
+                      Inter5.Rec_HB_YTD, Inter5.Rec_SP_YTD, Inter5.Rec_Acc_Holder_YTD, Inter5.Void_Loss_Available_YTD, Inter5.Void_Loss_Unavailable_YTD, 
+                      Inter5.Debit_LYE, Inter5.Received_LYE, Inter5.Write_Off_LYE, Inter5.Balance_LYE, CASE WHEN Accounts.REN_Code IN ('REN_MONTHLY') 
+                      THEN isnull((Monthly_Gross_Debit_Standard * Cal_Months_Remain), 0) + Gross_Debit_YTD WHEN Accounts.REN_Code IN ('REN_WEEKLY', 
+                      'REN_DAILY') THEN (Gross_Debit_Standard * Weeks_Remain) + Gross_Debit_YTD WHEN Accounts.REN_Code IN ('RENQUARTER0A', 
+                      'RENQUARTER0B') THEN isnull((Qtrly_Gross_Debit_Standard * (4 - Qtrly_Db.Cal_Qtr)), 0) + Gross_Debit_YTD ELSE 0 END AS Annual_Debit
+FROM         dbo.Transactions_Recent_Inter5_Current_Year AS Inter5 INNER JOIN
+                      dbo.Accounts ON Inter5.Account_Ref = dbo.Accounts.Account_Ref INNER JOIN
+                      dbo.Admin_Periods_Bal AS Admin_Period ON dbo.Accounts.REN_Code = Admin_Period.APE_AYE_AUN_CODE AND 
+                      Inter5.Year = Admin_Period.APE_AYE_YEAR AND Inter5.Week = Admin_Period.APE_PERIOD_NO INNER JOIN
+                      dbo.Time_Fin_Calendar AS Cal ON Inter5.Year = Cal.Year AND Inter5.Week = Cal.Week LEFT OUTER JOIN
+                      dbo.Transactions_Recent_Inter_Qtrly_Gross_Db AS Qtrly_Db ON Cal.Cal_Qtr = Qtrly_Db.Cal_Qtr AND Inter5.Account_Ref = Qtrly_Db.Account_Ref AND 
+                      Inter5.Year = Qtrly_Db.Year LEFT OUTER JOIN
+                      dbo.Transactions_Recent_Inter_Mthly_Gross_Db AS Mthly_Db ON Cal.Cal_Month = Mthly_Db.Cal_Month AND Inter5.Year = Mthly_Db.Year AND 
+                      Inter5.Account_Ref = Mthly_Db.Account_Ref LEFT OUTER JOIN
+                      dbo.Transactions_Recent_Inter_Net AS Inter_Net ON Inter5.Week = Inter_Net.Week AND Inter5.Year = Inter_Net.Year AND 
+                      Inter5.Account_Ref = Inter_Net.Account_Ref
+WHERE  -- Inter5.Year = YEAR(GETDATE()) - 1
+(Inter5.Year =  (SELECT     year                           FROM          dbo.Current_Year))
+GO
