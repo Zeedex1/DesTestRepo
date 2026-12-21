@@ -352,3 +352,39 @@ WHERE     (Cal.YTD_Inc = 'y') AND (HB_His.Award_End_Date IS NULL) AND (Cal.Year 
 GROUP BY Cal.Year, Cal.Week, HB_His.HHI_CLAIM_NO, dbo.Accounts.Prop_Ref, dbo.Accounts.Tenancy_Ref, dbo.Accounts.Account_Ref, 
                       dbo.Accounts.Payment_Ref, HB_His.HHI_AWARD_FROM_DATE, HB_His.HHI_AWARD_TO_DATE, HB_His.Award_End_Date, HB_His.HHI_NAME, 
                       dbo.Accounts.RAC_ACCNO
+
+
+
+
+
+
+CREATE VIEW [dbo].[HB_History_2007_Plus_vw]
+AS
+SELECT     TOP 100 PERCENT HB_His.HHI_RAC_ACCNO, HB_His.HHI_CLAIM_NO, HB_His.HHI_SOURCE, HB_His.HHI_AWARD_FROM_DATE, 
+                      HB_His.HHI_AWARD_TO_DATE, T1.Award_Next_Date, 
+                      CASE WHEN Award_Next_Date - 1 < HHI_AWARD_TO_DATE THEN Award_Next_Date - 1 WHEN Award_Next_Date IS NOT NULL AND 
+                      HHI_AWARD_TO_DATE IS NULL THEN Award_Next_Date - 1 ELSE HHI_AWARD_TO_DATE END AS Award_End_Date, HB_His.HHI_OVER_REC_IND, 
+                      HB_His.HHI_EST_UPD_IND, HB_His.HHI_CREATED_BY, HB_His.HHI_CREATED_DATE, HB_His.HHI_NAME, HB_His.HHI_REBATE, 
+                      HB_His.HHI_EST_REBATE, HB_His.HHI_CLAIM_SENT_DATE, HB_His.HHI_ASSESSMENT_DATE, HB_His.HHI_FORENAME, HB_His.HHI_SURNAME, 
+                      HB_His.HHI_RENEWAL_SENT_DATE, HB_His.HHI_RENEWAL_RETURN_DATE, HB_His.HHI_MODIFIED_BY, HB_His.HHI_MODIFIED_DATE, 
+                      HB_His.HHI_PCY_CODE, HB_His.HHI_PCY_HB_PERIOD, HB_His.HHI_AUN_CODE, HB_His.HHI_CLAW_BACK_AMOUNT, 
+                      HB_His.HHI_HB_CLAIM_STATUS
+FROM         (SELECT     HB1.HHI_RAC_ACCNO, HB1.HHI_CLAIM_NO, HB1.HHI_AWARD_FROM_DATE, MIN(HB2.HHI_AWARD_FROM_DATE) 
+                                              AS Award_Next_Date
+                       FROM          dbo.HB_HISTORY AS HB1 INNER JOIN
+                                              dbo.HB_HISTORY AS HB2 ON HB1.HHI_RAC_ACCNO = HB2.HHI_RAC_ACCNO AND HB1.HHI_CLAIM_NO = HB2.HHI_CLAIM_NO AND 
+                                              HB1.HHI_AWARD_FROM_DATE < HB2.HHI_AWARD_FROM_DATE
+                       WHERE      (HB1.HHI_SOURCE IN ('P', 'S')) AND (HB2.HHI_SOURCE IN ('P', 'S'))
+                       GROUP BY HB1.HHI_RAC_ACCNO, HB1.HHI_AWARD_FROM_DATE, HB1.HHI_CLAIM_NO) AS T1 RIGHT OUTER JOIN
+                      dbo.Accounts INNER JOIN
+                      dbo.HB_HISTORY AS HB_His ON dbo.Accounts.RAC_ACCNO = HB_His.HHI_RAC_ACCNO ON T1.HHI_CLAIM_NO = HB_His.HHI_CLAIM_NO AND 
+                      T1.HHI_RAC_ACCNO = HB_His.HHI_RAC_ACCNO AND T1.HHI_AWARD_FROM_DATE = HB_His.HHI_AWARD_FROM_DATE
+WHERE     (CASE WHEN Award_Next_Date - 1 < HHI_AWARD_TO_DATE THEN Award_Next_Date - 1 WHEN Award_Next_Date IS NOT NULL AND 
+                      HHI_AWARD_TO_DATE IS NULL THEN Award_Next_Date - 1 ELSE HHI_AWARD_TO_DATE END >= CONVERT(DATETIME, '2007-04-01 00:00:00', 
+                      102) OR
+                      CASE WHEN Award_Next_Date - 1 < HHI_AWARD_TO_DATE THEN Award_Next_Date - 1 WHEN Award_Next_Date IS NOT NULL AND 
+                      HHI_AWARD_TO_DATE IS NULL THEN Award_Next_Date - 1 ELSE HHI_AWARD_TO_DATE END IS NULL) AND 
+                      (dbo.Accounts.Account_End_Date IS NULL OR
+                      dbo.Accounts.Account_End_Date >= CONVERT(DATETIME, '2007-04-01 00:00:00', 102)) AND (HB_His.HHI_SOURCE IN ('P', 'S'))
+ORDER BY HB_His.HHI_RAC_ACCNO, HB_His.HHI_AWARD_FROM_DATE
+GO
