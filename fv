@@ -1,0 +1,26 @@
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Bal_LYE_vw_new]
+AS
+SELECT     Account_Ref, 0 AS Debit_LYE, 0 AS Received_LYE, 0 AS Write_Off_LYE, Balance_LYE, Last_Year
+FROM         (SELECT     TOP (100) PERCENT CAST(dbo.ACCOUNT_BALANCES.ABA_RAC_ACCNO AS varchar(25)) AS Account_Ref, 
+                                              dbo.Time_Fin_Calendar_Latest_Week_All_Years.Year + 1 AS Last_Year, dbo.ACCOUNT_BALANCES.ABA_BALANCE AS Balance_LYE
+                       FROM          dbo.ACCOUNT_BALANCES INNER JOIN
+                                              dbo.Time_Fin_Calendar_Latest_Week_All_Years ON 
+                                              dbo.ACCOUNT_BALANCES.ABA_DATE >= dbo.Time_Fin_Calendar_Latest_Week_All_Years.Weekly_Start_Date AND 
+                                              dbo.ACCOUNT_BALANCES.ABA_DATE <= dbo.Time_Fin_Calendar_Latest_Week_All_Years.Weekly_End_Date) AS t1
+GO
+
+
+
+CREATE VIEW [dbo].[Transactions_Recent_Inter_Gross_vw_2012]
+AS
+SELECT     TOP (100) PERCENT dbo.Accounts.Account_Ref, dbo.Accounts.RAC_ACCNO, dbo.Accounts.REN_Code, Cal.Year, Cal.Week, 
+                      SUM(dbo.SUMMARY_RENTS.SRE_GROSS_RENT) AS Gross_Rent, dbo.Weekly_Eqv(CASE WHEN Accounts.REN_Code IN ('RENQUARTER0A', 
+                      'RENQUARTER0B') THEN 'REN_MONTHLY' ELSE Accounts.REN_Code END, SUM(dbo.SUMMARY_RENTS.SRE_GROSS_RENT)) 
+                      AS Gross_Rent_Wkly_Eqv
+FROM         dbo.SUMMARY_RENTS INNER JOIN
+                      dbo.Time_Fin_Calendar AS Cal ON dbo.SUMMARY_RENTS.SRE_START_DATE <= Cal.Weekly_End_Date INNER JOIN
+                      dbo.Accounts ON dbo.SUMMARY_RENTS.SRE_RAC_ACCNO = dbo.Accounts.RAC_ACCNO
+WHERE     (Cal.Year >= 2013) AND (Cal.YTD_Inc = 'y') AND (dbo.SUMMARY_RENTS.SRE_END_DATE IS NULL) OR
+                      (Cal.Year >= 2013) AND (Cal.YTD_Inc = 'y') AND (dbo.SUMMARY_RENTS.SRE_END_DATE >= Cal.Weekly_End_Date)
+GROUP BY Cal.Year, Cal.Week, dbo.Accounts.Account_Ref, dbo.Accounts.RAC_ACCNO, dbo.Accounts.REN_Code
+GO
