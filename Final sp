@@ -1,0 +1,173 @@
+USE [MH_Datawarehouse]
+GO
+
+/****** Object:  StoredProcedure [rpt].[MonthlyLettingsOpsRetirementRelets]    Script Date: 22/12/2026 09:42:23 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+CREATE PROCEDURE [rpt].[MonthlyLettingsOpsRetirementRelets]
+(
+	@StartDate DATE
+	,@EndDate DATE
+)
+AS
+DECLARE @StartOfLastMonth DATETIME = DATEADD(DAY, 2, EOMONTH(GETDATE(), -2))
+DECLARE @EndOfLastMonth DATETIME = CAST(EOMONTH(GETDATE(), -1) AS DATETIME) + '23:59:59'
+
+SELECT T.TCY_REFNO AS TenancyRef
+    ,AEM.BSA_Desc AS EMBusinessSubAreaDesc
+    ,AEM.SUB_Desc AS EMSubDesc
+    -- ,T.CORRESPOND_NAME AS TennacyName
+    -- ,P.Address_Short_and_Prop_Ref AS AddressShortAndPropRef
+    -- ,VID.VIN_REFNO AS VoidInstanceRef
+    ,T.TCY_CREATED_BY AS TenancyCreatedBy
+    ,T.TCY_ACT_START_DATE AS TenancyStartDate
+    ,T.TEN_SRCE_Desc AS TenancySourceDesc
+    ,P.Prop_Type_Desc AS PropertyTypeDesc
+    ,PEA.BEDS_Desc_Short AS BedsDescShort
+    -- ,PA.Address_Short AS AddressShort
+    ,UPPER(AGP.LA_Desc) AS LocalAuthorityDesc
+    ,AAA.APC_Desc AS ALAPatchDesc
+    ,@StartOfLastMonth AS StartOfLastMonth
+    ,VID.VREASON_Code AS VoidReasonCode
+    ,VID.VREASON_Desc AS VoidReasonDesc
+    ,@EndOfLastMonth AS EndOfLastMonth
+    ,AA.APC_Desc AS ALPatchDesc
+    ,T.TCY_CREATED_DATE AS TenancyCreatedDate
+    ,AEM.BA_Desc AS EMBusinessAreaDesc
+    ,RPTC.Person_Ref AS PersonRef
+    ,AIR.IPC_Desc AS IRPatchDesc
+    ,RPTC.TENURE_Desc AS TenureDesc
+    ,ADR.Total_RENTCHARGE AS TotalRentCharge
+    ,P.Prop_Ref AS PropertyRef
+    ,ADS.Total_SERVICECHG AS TotalServiceCharge
+    ,ADS.Total_SERVICECHG_Wkly_Eqv AS TotalServiceChargeWklyEqv
+    ,ADR.Total_RENTCHARGE_Wkly_Eqv AS TotalRentChargeWklyEqv
+    ,ADO.Total_OTHERCHARG AS TotalOtherCharge
+    ,ADO.Total_OTHERCHARG_Wkly_Eqv AS TotalOtherChargeWklyEqv
+    ,T.TCY_TTY_CODE AS TenancyTypeCode
+    ,SUM(TRAD.Gross_Rent) AS GrossRent
+    ,RU.CON_Code AS RPContractorCode
+    ,RU.CON_Desc AS RPContractorDesc
+    ,T.TTY_DESCRIPTION AS TenancyTypeDescription
+    ,ADR.BASICRENT AS BasicRent
+    ,ADR.FAIRRENT AS FairRent
+    ,ADR.REGRENT AS RegRent
+    ,PEA.NEWREGRENT AS NewRegRent
+    ,PEA.NROSHTR AS Nroshtr
+    ,PEA.RELETRENT AS Reletrent
+    ,O.Prev_TCY_REFNO AS PreviousTenancyRefNo
+    ,TPV.Prev_Void_Start AS PreviousVoidStartDate
+    ,AEM.HTL_Desc AS EMTeamLeaderDesc
+    ,AEM.HTL_Code AS EMTeamLeaderCode
+    ,DATEDIFF(DAY, TPV.Prev_Void_Start, T.TCY_ACT_START_DATE) AS DaysTurnaround
+    ,VOID.VIN_REFNO AS VoidInstanceRef
+    ,VOID.Keys_Received_KEYR_Event_Date AS KeysReceivedKeyrEventDate
+    ,VOID.Keys_to_Lettings_Team_KEYL_Event_Date AS KeysToLettingsTeamKeylEventDate
+    ,VOID.Void_Start_Date AS VoidOccupancyStartDate
+    ,VOID.Void_End_Date AS VoidOccupancyEndDate
+    ,DATEDIFF(DAY, VOID.Keys_to_Lettings_Team_KEYL_Event_Date, T.TCY_ACT_START_DATE) AS DaysReadyToLet
+FROM dbo.Transactions_Recent_Account_Detail TRAD
+    RIGHT JOIN dbo.Accounts_Plus AP ON TRAD.Account_Ref = AP.Account_Ref
+    LEFT OUTER JOIN dbo.Occupancy O ON AP.Occ_Ref = O.Occ_Ref
+    LEFT OUTER JOIN dbo.Void_Instance_Detail VID ON AP.VIN_REFNO = VID.VIN_REFNO
+    LEFT OUTER JOIN dbo.Tenancy T ON AP.Tenancy_Ref = T.TCY_REFNO
+    LEFT OUTER JOIN dbo.RPT_People_Tenancy_Current RPTC ON T.TCY_REFNO = RPTC.TCY_REFNO
+    LEFT OUTER JOIN dbo.Tenancy_Previous_Void TPV ON T.TCY_REFNO = TPV.TCY_REFNO
+    LEFT OUTER JOIN dbo.Account_Debit_OTHERCHARG ADO ON AP.Account_Ref = ADO.Account_Ref
+    LEFT OUTER JOIN dbo.Account_Debit_RENTCHARGE ADR ON AP.Account_Ref = ADR.Account_Ref
+    LEFT OUTER JOIN dbo.Account_Debit_SERVICECHG ADS ON AP.Account_Ref = ADS.Account_Ref
+    RIGHT OUTER JOIN dbo.Account_Unit_Plus AUP ON AP.Acc_Unit = AUP.Acc_Unit
+    INNER JOIN dbo.Admin_Repairs_Unit RU ON AUP.Acc_Unit = RU.Unit_Code
+    INNER JOIN dbo.Admin_Income_Recovery AIR ON AUP.SCH_Code = AIR.SCH_Code
+    INNER JOIN dbo.Admin_Estate_Mgt AEM ON AUP.SCH_Code = AEM.SCH_Code
+    LEFT OUTER JOIN dbo.Admin_Geography_Prop AGP ON AUP.Acc_Unit = AGP.Prop_Ref
+    LEFT OUTER JOIN dbo.Property P ON AUP.Acc_Unit = P.Prop_Ref
+    LEFT OUTER JOIN dbo.Prop_Elements_All PEA ON AUP.Acc_Unit = PEA.Prop_Ref
+    LEFT OUTER JOIN dbo.Prop_Addresses PA ON AUP.Acc_Unit = PA.Prop_Ref
+    INNER JOIN dbo.Admin_Allocations AA ON AUP.SCH_Code = AA.SCH_Code
+    LEFT OUTER JOIN dbo.Admin_Allocations_ALA AAA ON AUP.SCH_Code = AAA.SCH_Code
+    LEFT JOIN (
+        SELECT
+            P.Prop_Ref
+            ,VID.Void_End_Date
+            ,VID.VIN_REFNO
+            ,VIED.Keys_to_Lettings_Team_KEYL_Event_Date
+            ,VIED.Keys_Received_KEYR_Event_Date
+            ,VID.Void_Start_Date
+        FROM dbo.Void_Instance_Event_Dates VIED
+            INNER JOIN dbo.Void_Instance_Detail VID ON VIED.VIN_REFNO = VID.VIN_REFNO
+            RIGHT OUTER JOIN dbo.Accounts_Plus AP ON VID.VIN_REFNO = AP.VIN_REFNO
+            RIGHT OUTER JOIN dbo.Account_Unit_Plus AUP ON AP.Acc_Unit = AUP.Acc_Unit
+            LEFT OUTER JOIN dbo.Property P ON AUP.Acc_Unit = P.Prop_Ref
+        WHERE VID.Void_End_Date BETWEEN @StartOfLastMonth AND @EndOfLastMonth
+    ) VOID
+    ON P.Prop_Ref = VOID.Prop_Ref
+WHERE RPTC.TIN_MAIN_TENANT_IND = 'Y'
+   AND T.TEN_SRCE_Desc IN (
+        'HOMES DIRECT'
+        ,'New Property Handover'
+        ,'Nomination'
+        ,'Referral'
+        ,'Choice Based Letting'
+        ,'Midland Heart Homes' 
+        )
+   AND AEM.HTL_Code = 'HTLCASOPSRET'
+ --  AND T.TCY_ACT_START_DATE BETWEEN @StartOfLastMonth AND @EndOfLastMonth
+ AND T.TCY_ACT_START_DATE BETWEEN @StartDate AND @EndDate
+   AND AP.Account_Type_Desc = 'RENT ACCOUNT'
+--    AND P.Prop_Ref = 'T407431'
+GROUP BY T.TCY_REFNO
+    ,AEM.BSA_Desc
+    ,AEM.SUB_Desc
+    -- ,T.CORRESPOND_NAME
+    -- ,P.Address_Short_and_Prop_Ref
+    -- ,VID.VIN_REFNO
+    ,T.TCY_CREATED_BY
+    ,T.TCY_ACT_START_DATE
+    ,T.TEN_SRCE_Desc
+    ,P.Prop_Type_Desc
+    ,PEA.BEDS_Desc_Short
+    -- ,PA.Address_Short
+    ,UPPER(AGP.LA_Desc)
+    ,AAA.APC_Desc
+    ,VID.VREASON_Code
+    ,VID.VREASON_Desc
+    ,AA.APC_Desc
+    ,T.TCY_CREATED_DATE
+    ,AEM.BA_Desc
+    ,RPTC.Person_Ref
+    ,AIR.IPC_Desc
+    ,RPTC.TENURE_Desc
+    ,ADR.Total_RENTCHARGE
+    ,P.Prop_Ref
+    ,ADS.Total_SERVICECHG
+    ,ADS.Total_SERVICECHG_Wkly_Eqv
+    ,ADR.Total_RENTCHARGE_Wkly_Eqv
+    ,ADO.Total_OTHERCHARG
+    ,ADO.Total_OTHERCHARG_Wkly_Eqv
+    ,T.TCY_TTY_CODE
+    ,RU.CON_Code
+    ,RU.CON_Desc
+    ,T.TTY_DESCRIPTION
+    ,ADR.BASICRENT
+    ,ADR.FAIRRENT
+    ,ADR.REGRENT
+    ,PEA.NEWREGRENT
+    ,PEA.NROSHTR
+    ,PEA.RELETRENT
+    ,O.Prev_TCY_REFNO
+    ,TPV.Prev_Void_Start
+    ,AEM.HTL_Desc
+    ,AEM.HTL_Code
+    ,VOID.VIN_REFNO
+    ,VOID.Keys_Received_KEYR_Event_Date
+    ,VOID.Keys_to_Lettings_Team_KEYL_Event_Date
+    ,VOID.Void_Start_Date
+    ,VOID.Void_End_Date
+GO
+
+
