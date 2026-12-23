@@ -8,27 +8,20 @@ GO
 SET QUOTED_IDENTIFIER ON
 GO
 
-CREATE PROCEDURE [rpt].[MonthlyLettingsOpsRetirementRelets]
-(
-	@StartDate DATE
-	,@EndDate DATE
-)
-AS
+DECLARE @StartDate DATE = '2026-08-01',
+        @EndDate DATE = '2026-12-01';
+
 DECLARE @StartOfLastMonth DATETIME = DATEADD(DAY, 2, EOMONTH(GETDATE(), -2))
 DECLARE @EndOfLastMonth DATETIME = CAST(EOMONTH(GETDATE(), -1) AS DATETIME) + '23:59:59'
 
 SELECT T.TCY_REFNO AS TenancyRef
     ,AEM.BSA_Desc AS EMBusinessSubAreaDesc
     ,AEM.SUB_Desc AS EMSubDesc
-    -- ,T.CORRESPOND_NAME AS TennacyName
-    -- ,P.Address_Short_and_Prop_Ref AS AddressShortAndPropRef
-    -- ,VID.VIN_REFNO AS VoidInstanceRef
     ,T.TCY_CREATED_BY AS TenancyCreatedBy
     ,T.TCY_ACT_START_DATE AS TenancyStartDate
     ,T.TEN_SRCE_Desc AS TenancySourceDesc
     ,P.Prop_Type_Desc AS PropertyTypeDesc
     ,PEA.BEDS_Desc_Short AS BedsDescShort
-    -- ,PA.Address_Short AS AddressShort
     ,UPPER(AGP.LA_Desc) AS LocalAuthorityDesc
     ,AAA.APC_Desc AS ALAPatchDesc
     ,@StartOfLastMonth AS StartOfLastMonth
@@ -119,19 +112,14 @@ WHERE RPTC.TIN_MAIN_TENANT_IND = 'Y'
  --  AND T.TCY_ACT_START_DATE BETWEEN @StartOfLastMonth AND @EndOfLastMonth
  AND T.TCY_ACT_START_DATE BETWEEN @StartDate AND @EndDate
    AND AP.Account_Type_Desc = 'RENT ACCOUNT'
---    AND P.Prop_Ref = 'T407431'
 GROUP BY T.TCY_REFNO
     ,AEM.BSA_Desc
     ,AEM.SUB_Desc
-    -- ,T.CORRESPOND_NAME
-    -- ,P.Address_Short_and_Prop_Ref
-    -- ,VID.VIN_REFNO
     ,T.TCY_CREATED_BY
     ,T.TCY_ACT_START_DATE
     ,T.TEN_SRCE_Desc
     ,P.Prop_Type_Desc
     ,PEA.BEDS_Desc_Short
-    -- ,PA.Address_Short
     ,UPPER(AGP.LA_Desc)
     ,AAA.APC_Desc
     ,VID.VREASON_Code
